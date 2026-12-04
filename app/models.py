@@ -57,6 +57,9 @@ class DioramaInput(Base):
     decoration: Mapped[str] = mapped_column(Text, default="")
     extra_request: Mapped[str] = mapped_column(Text, default="")
     layer_count: Mapped[int] = mapped_column(Integer, default=3)
+    orientation: Mapped[str] = mapped_column(
+        String(16), default="landscape", server_default="landscape"
+    )
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
@@ -70,6 +73,9 @@ class Draft(Base):
     image_path: Mapped[str | None] = mapped_column(Text)
     thumb_path: Mapped[str | None] = mapped_column(Text)
     selected: Mapped[bool] = mapped_column(Boolean, default=False)
+    orientation: Mapped[str] = mapped_column(
+        String(16), default="landscape", server_default="landscape"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 

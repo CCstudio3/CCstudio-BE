@@ -43,6 +43,7 @@ def create(
     input_hash: str,
     image_path: str,
     thumb_path: str,
+    orientation: str = "landscape",
 ) -> Draft:
     row = Draft(
         id=new_id("drf"),
@@ -51,6 +52,7 @@ def create(
         input_hash=input_hash,
         image_path=image_path,
         thumb_path=thumb_path,
+        orientation=orientation,
     )
     db.add(row)
     db.flush()

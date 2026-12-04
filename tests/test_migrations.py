@@ -17,7 +17,7 @@ def test_empty_database_migrates_to_current_models(migration_engine):
     init_db(engine)
     init_db(engine)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0002"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0003"
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
 
 
@@ -34,7 +34,7 @@ def test_legacy_database_is_adopted_without_losing_data(migration_engine):
     init_db(engine)
     with Session(engine) as db:
         assert db.get(SessionModel, "sess_legacy").program == "paper-diorama"
-        assert db.scalar(text("select version_num from alembic_version")) == "0002"
+        assert db.scalar(text("select version_num from alembic_version")) == "0003"
 
 
 def test_unrecognized_legacy_schema_is_left_untouched(migration_engine):
@@ -77,3 +77,36 @@ def test_queue_identity_is_added_to_existing_jobs(migration_engine):
         )
         assert first > 0
         assert second > first
+
+
+def test_orientation_migration_preserves_existing_inputs_and_drafts(migration_engine):
+    engine = migration_engine
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0002")
+    with Session(engine) as db:
+        db.add(SessionModel(id="sess_old"))
+        db.commit()
+        db.execute(
+            text("""
+            insert into diorama_input (session_id, decoration, extra_request, layer_count, updated_at)
+            values ('sess_old', 'keep this scenery', '', 3, current_timestamp)
+        """)
+        )
+        db.execute(
+            text("""
+            insert into draft (id, session_id, no, input_hash, image_path, selected, created_at)
+            values ('drf_old', 'sess_old', 1, 'old', 'keep.png', true, current_timestamp)
+        """)
+        )
+        db.commit()
+    init_db(engine)
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("select decoration, orientation from diorama_input")
+        ).one() == ("keep this scenery", "landscape")
+        assert connection.execute(text("select image_path, orientation from draft")).one() == (
+            "keep.png",
+            "landscape",
+        )
