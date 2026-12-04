@@ -44,6 +44,38 @@ def save_thumb(src_rel: str, rel: str) -> str:
     return rel
 
 
+def trim_surface(rel: str, role: str, boundary: float) -> None:
+    """같은 기준선에서 밑판·뒷판을 자른다. 서 있는 구성품에는 적용하지 않는다."""
+    if role not in {"base", "back"}:
+        return
+    from PIL import Image
+
+    path = storage_path(rel)
+    with Image.open(path) as source:
+        image = source.convert("RGBA")
+        cut = max(1, min(image.height - 1, round(image.height * boundary)))
+        alpha = image.getchannel("A")
+        box = (0, 0, image.width, cut) if role == "base" else (0, cut, image.width, image.height)
+        alpha.paste(0, box)
+        image.putalpha(alpha)
+        image.save(path)
+
+
+def save_sheet_previews(
+    sheet_plan, images: dict[str, str], session_id: str, bp_id: str
+) -> list[str]:
+    from app.papercraft.render import render_sheet_svg
+
+    paths = []
+    for index in range(sheet_plan.sheets):
+        rel = f"{session_id}/blueprints/{bp_id}/sheets/{index + 1}.svg"
+        dest = storage_path(rel)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(render_sheet_svg(sheet_plan, index, images), encoding="utf-8")
+        paths.append(rel)
+    return paths
+
+
 def measure_layer(
     layer_rel: str,
     session_id: str,

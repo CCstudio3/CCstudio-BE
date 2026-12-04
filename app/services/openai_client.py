@@ -9,6 +9,7 @@
 | `complete`       | 텍스트 | 번역              | 캐시 미스일 때 |
 | `moderate_image` | 검사   | 업로드 이미지 검사 | 업로드마다 1회 |
 | `plan_scene`     | 비전   | 구성품·바닥 경계 배정 | 전체 설계도당 1회 |
+| `review_layer`   | 비전   | 실제 누락·인물 연결 검사 | 중간 레이어 생성마다 |
 
 모델명은 코드에 박지 않고 .env로 뺀다. 가격표도 모델 목록도 수시로 바뀐다.
 config의 기본값은 2026년 12월 기준이고, 구현 시점에 단가를 확인해 1인당 재료비를
@@ -27,7 +28,7 @@ from app.core.config import settings
 from app.core.errors import UpstreamFailed
 from app.papercraft.constants import scene_dimensions
 from app.services.prompt import craft_brief
-from app.services.scene_plan import ScenePlan
+from app.services.scene_plan import LayerReview, ScenePlan
 
 log = logging.getLogger(__name__)
 
@@ -204,7 +205,12 @@ def build_split_prompt(
     lines = [
         craft_brief(orientation),
         "",
-        f"From the reference image, redraw ONLY layer {layer_index + 1} of {layer_count}: {where}.",
+        (
+            "Extract the SEPARATE ground base (not counted as a standing layer)."
+            if role == "base"
+            else f"From the reference image, extract standing layer {layer_index} "
+            f"of {layer_count}: {where}."
+        ),
         "Output a transparent PNG containing just that layer's artwork.",
         "Hard constraints:",
         "- Keep the exact art style, palette and lighting of the reference.",
@@ -215,7 +221,11 @@ def build_split_prompt(
         "- Each person is ONE complete connected cut-out; do not split head, limbs or clothing.",
         "- Preserve every assigned object and each person's identity, pose, clothes and scale.",
         "- Do not merge different people or glue a person to a prop with a ground strip.",
+        "- Keep every subject COMPLETE with transparent padding on all sides. "
+        "Never crop a head, foot, tail, plant or mirror at the canvas edge.",
         "- Do not add new objects, text, watermarks or borders.",
+        "- Simplify to large clean colour areas. No reflections, reflected people, "
+        "tiny leaves, individual hair strands, decorative microtexture or dappled shadows.",
     ]
     width, _height, base = scene_dimensions(orientation)
     if allocation:
@@ -238,16 +248,17 @@ def build_split_prompt(
         )
     if role == "base":
         lines.append(
-            "- Draw ONE single rectangular ground panel, seen from directly above, "
-            f"spanning the frame width with a 21:9 width-to-depth ratio, "
-            "with transparent space above and below if needed. "
+            "- Draw ONE single rectangular ground-only strip BELOW the shared cut line, "
+            "spanning the frame width, with transparent space above the strip. "
+            "Do not move it to the center or draw standing objects. The server crops "
+            "this strip into a 21:9 base panel. "
             f"It is printed at {base[0]:.0f} by {base[1]:.0f}mm. "
             "It must be one unbroken rectangle, not several separate patches."
         )
     if role == "mid":
         lines.append(
             "- Each standing element must have a flat bottom edge resting on the "
-            "ground line, wide enough to take a 20mm glue tab."
+            "ground line, wide enough to take a server-added glue tab (up to 20mm deep)."
         )
     if style_prompt:
         lines.append(f"Style reminder: {style_prompt}")
@@ -263,24 +274,42 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
     """시안을 보고 구성품을 빠짐없이 나눈다. 치수 계산에는 사용하지 않는다."""
     payload = base64.b64encode(Path(draft_path).read_bytes()).decode("ascii")
     instruction = (
-        f"Plan a paper diorama with {layer_count} layers from this exact draft. "
+        f"Plan a paper diorama with {layer_count} STANDING layers from this exact draft. "
+        "The horizontal ground base is EXTRA and is NOT included in this count. "
         "Inventory EVERY visible person and distinct freestanding object, including small props. "
         "Assign each to exactly one middle layer_index, numbered 1 (nearest) through "
-        f"{layer_count - 2} (farthest middle ground). Every middle layer must have objects. "
+        f"{layer_count - 1} (farthest middle ground). Every middle layer must have objects. "
         "A middle layer is a depth group and may have MANY independent cut-outs; "
         "never remove objects to match layer count. Assign every person their own unique ID "
         "and ONE complete connected cut-out, never body-part entries or a group of people. "
+        "Plan physical assembly units, NOT a list of semantic nouns. "
+        "A person includes all worn/held items such as their phone, bag and clothes; "
+        "NEVER assign held items their own entry. An animal has kind animal, not person. "
+        "A potted plant includes its pot, trunk and leaves in ONE entry. "
+        "Windows and their frames belong to the backdrop. Mirrors MUST be their own "
+        "standing object, with frame and a simple muted reflective face as ONE cut-out. "
+        "Include no reflected person or reflected scenery in a mirror. Complete its "
+        "hidden lower edge so it stands on the base. Never paint the mirror on the backdrop. "
+        "No part may appear in both backdrop and objects. "
         "Describe identity/clothing/pose and relative position and size to preserve them. "
-        "Do not combine people with props or each other. "
+        "Do not combine people with freestanding props or each other. "
         "ground describes ONLY the horizontal floor/table/terrain texture for layer 0. "
         "backdrop describes ONLY the distant/vertical environment for the last layer. "
         "ground_boundary identifies the visible ground/horizon or floor/wall boundary "
         "with a clear description and approximate percentage from the top of the draft. "
+        "ground_boundary_y is that SAME cut line as a fraction from 0 to 1 of the "
+        "original canvas height, immediately below the base of the standing mirror or "
+        "other main standing furniture, at the floor/wall contact. This exact line "
+        "will separate the back wall ABOVE from the base ground BELOW. "
+        "Simplify leaves, fabric and lighting into large cuttable shapes. Omit "
+        "mirror reflections, reflected subjects, complex dappled shadows and tiny detail. "
         "Neither ground nor backdrop includes people or freestanding props. "
         "If a surface is occluded, describe how to complete it without deleting any object. "
         "Return the complete plan in English using the supplied JSON schema."
     )
     client = _client()
+    schema = ScenePlan.model_json_schema()
+    schema["$defs"]["SceneObject"]["properties"]["layer_index"]["maximum"] = layer_count - 1
 
     def call():
         return client.responses.create(
@@ -300,7 +329,7 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
                     "type": "json_schema",
                     "name": "diorama_scene_plan",
                     "strict": True,
-                    "schema": ScenePlan.model_json_schema(),
+                    "schema": schema,
                 }
             },
             max_output_tokens=4000,
@@ -311,6 +340,65 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
         return ScenePlan.model_validate_json(response.output_text).validate_layers(layer_count)
     except (ValidationError, ValueError, TypeError, AttributeError) as exc:
         raise UpstreamFailed("시안의 구성품 배정이 올바르지 않습니다. 다시 생성해주세요.") from exc
+
+
+def review_layer(
+    draft_path: str, layer_path: str, scene: ScenePlan, index: int, role: str = "mid"
+) -> LayerReview:
+    """시안과 분리 이미지를 비교한다. 개수 차이만으로 누락을 판정하지 않는다."""
+    instruction = (
+        f"Image A is the original diorama draft; image B is the generated {role} layer. "
+        "Check ONLY the assigned assembly units listed below against B. "
+        "Use missing_ids ONLY for assigned content visibly absent from B. "
+        "Names and connected pixel component counts need not be equal: a plant and its "
+        "pot may form one assembly, held/worn items belong to their person, and tiny "
+        "decorative marks are not independent objects. Do not reject solely due to counts. "
+        "Use split_person_ids when an assigned human or animal has disconnected body parts "
+        "or is cut into multiple independent pieces. Use merged_person_ids when distinct "
+        "people/animals or freestanding props have been merged into one cut-out. "
+        "A person's held phone, clothes, hair, glasses and accessories MUST stay attached "
+        "and are NOT a merged-person defect. Distinct subject sizes and identities must "
+        "match the reference. unexpected_content lists only visible unassigned objects or "
+        "a floor/wall/background strip joining standing subjects. Background is transparent. "
+        "Return empty arrays when all assigned content is present and cuttable. "
+        "Do not report an issue merely because an object is partly occluded in reference A. "
+        "For a base layer, all three ID arrays must be empty: inspect ONLY whether "
+        "it contains clean simplified horizontal ground below the shared boundary, "
+        "without people, mirrors, plants, reflections or wall scenery. "
+        "For a back layer, all three ID arrays must be empty: inspect whether it "
+        "contains ONLY the simplified wall/distant environment above the boundary. "
+        "A mirror assigned as an object MUST NOT remain painted into the backdrop. "
+        "Report such content in unexpected_content. Do not demand original tiny "
+        "reflections, intricate textures or dappled shadows; these must be omitted. "
+        "Assigned units: " + scene.instructions(index, role)
+    )
+    content = [{"type": "input_text", "text": instruction}]
+    for path in (draft_path, layer_path):
+        payload = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+        content.append({"type": "input_image", "image_url": f"data:image/png;base64,{payload}"})
+    client = _client()
+
+    def call():
+        return client.responses.create(
+            model=settings.openai_vision_model,
+            reasoning={"effort": "none"},
+            input=[{"role": "user", "content": content}],
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "diorama_layer_review",
+                    "strict": True,
+                    "schema": LayerReview.model_json_schema(),
+                }
+            },
+            max_output_tokens=1500,
+        )
+
+    response = _retry("구성품 누락 검사", call)
+    try:
+        return LayerReview.model_validate_json(response.output_text).validate_ids(scene, index)
+    except (ValidationError, ValueError, TypeError, AttributeError) as exc:
+        raise UpstreamFailed("레이어의 구성품 검사 응답이 올바르지 않습니다.") from exc
 
 
 def complete(prompt: str, max_tokens: int = 200) -> str:

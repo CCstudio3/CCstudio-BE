@@ -11,7 +11,7 @@ from app.crud import draft as dc
 from app.crud import session as sc
 from app.papercraft.constants import scene_dimensions
 from app.services import openai_client, pipeline, prompt
-from app.services.scene_plan import ScenePlan
+from app.services.scene_plan import LayerReview, ScenePlan
 from tests.test_pipeline_e2e import _png, _start_session
 from tests.test_regressions import generate, ready_blueprint
 
@@ -115,19 +115,125 @@ def test_missing_objects_are_retried_then_failed_without_charging(
         return fake_ai.split_layer(**kwargs)
 
     monkeypatch.setattr(openai_client, "split_layer", split)
+
+    def review(*args, **kwargs):
+        if kwargs.get("role", "mid") != "mid":
+            return fake_ai.review_layer(*args, **kwargs)
+        return LayerReview(
+            missing_ids=["1-2"] if persistent or len(calls) == 1 else [],
+            split_person_ids=[],
+            merged_person_ids=[],
+            unexpected_content=[],
+        )
+
+    monkeypatch.setattr(openai_client, "review_layer", review)
     request = client.post(
         f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers, json={"acknowledged": True}
     )
     _run(*paused[-1])
     job = client.get(f"/api/v1/jobs/{request.json()['jobId']}", headers=headers).json()
     assert job["status"] == ("failed" if persistent else "succeeded")
-    assert len(calls) == 2
-    assert "Expected exactly 3" in calls[1]["correction"]
+    assert len(calls) == (2 if persistent else 3)
+    assert "Restore all missing assigned objects: 1-2" in calls[1]["correction"]
     assert calls[0]["allocation"] == calls[1]["allocation"]
     if persistent:
         assert job["error"]["code"] == "LAYOUT_FAILED"
+        assert "구성품이 누락" in job["error"]["message"]
         with SessionLocal() as db:
             assert sc.get(db, sid).bp_used == 0
+
+
+def test_component_count_difference_alone_does_not_fail_a_complete_layer(
+    client, fake_ai, paused, monkeypatch
+):
+    sid, headers = _start_session(client)
+    generate(client, sid, headers, paused, "drafts")
+
+    def split(**kwargs):
+        if kwargs["role"] == "mid":
+            # Semantic content can include several named parts in one standing assembly.
+            return _png([(300, 180, 420, 470), (60, 90, 130, 470)])
+        return fake_ai.split_layer(**kwargs)
+
+    monkeypatch.setattr(openai_client, "split_layer", split)
+    result = generate(client, sid, headers, paused, "blueprints")
+    assert len(result["layers"]) == 3
+    assert fake_ai.corrections == []
+
+
+def test_split_person_is_retried_even_if_total_component_count_matches(
+    client, fake_ai, paused, monkeypatch
+):
+    count = []
+
+    def review(*args, **kwargs):
+        if kwargs.get("role", "mid") != "mid":
+            return fake_ai.review_layer(*args, **kwargs)
+        count.append(1)
+        return LayerReview(
+            missing_ids=[],
+            split_person_ids=["1-0"] if len(count) == 1 else [],
+            merged_person_ids=[],
+            unexpected_content=[],
+        )
+
+    monkeypatch.setattr(openai_client, "review_layer", review)
+    ready_blueprint(client, paused)
+    assert len(count) == 3
+    assert "ONE connected cut-out: 1-0" in fake_ai.corrections[0]
+
+
+def test_many_quota_grants_do_not_change_scene_allocation(client, fake_ai, paused):
+    sid, headers = _start_session(client)
+    token = client.post("/api/v1/admin/auth", json={"password": "1234"}).json()["adminToken"]
+    for _ in range(5):
+        response = client.post(
+            f"/api/v1/admin/sessions/{sid}/grants",
+            headers={"Authorization": f"Bearer {token}"},
+            json=[{"kind": "draft", "amount": 10}, {"kind": "blueprint", "amount": 10}],
+        )
+        assert response.status_code == 200
+    generate(client, sid, headers, paused, "drafts")
+    generate(client, sid, headers, paused, "blueprints")
+    with SessionLocal() as db:
+        sess = sc.get(db, sid)
+        assert (sess.draft_limit, sess.bp_limit, sess.bp_used) == (53, 53, 1)
+    assert fake_ai.plan_calls == 1
+
+
+def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, monkeypatch):
+    path = tmp_path / "layer.png"
+    path.write_bytes(_png([(0, 0, 100, 100)]))
+    scene = ScenePlan(
+        ground="sand",
+        backdrop="sky",
+        ground_boundary="horizon",
+        ground_boundary_y=0.65,
+        objects=[
+            {"id": "p1", "kind": "person", "description": "person holding phone", "layer_index": 1}
+        ],
+    )
+    calls = []
+    data = {
+        "missing_ids": [],
+        "split_person_ids": [],
+        "merged_person_ids": [],
+        "unexpected_content": [],
+    }
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(output_text=json.dumps(data))
+
+    monkeypatch.setattr(
+        openai_client, "_client", lambda: SimpleNamespace(responses=SimpleNamespace(create=create))
+    )
+    assert openai_client.review_layer(str(path), str(path), scene, 1).correction() == ""
+    content = calls[0]["input"][0]["content"]
+    assert [part["type"] for part in content] == ["input_text", "input_image", "input_image"]
+    data["missing_ids"] = ["not-assigned"]
+    with pytest.raises(UpstreamFailed):
+        openai_client.review_layer(str(path), str(path), scene, 1)
 
 
 def test_partial_regeneration_reuses_the_same_object_plan(client, fake_ai, paused):
@@ -156,8 +262,10 @@ def test_scene_planner_uses_vision_and_rejects_incomplete_allocation(tmp_path, m
         "ground": "sand",
         "backdrop": "sky",
         "ground_boundary": "horizon at 60%",
+        "ground_boundary_y": 0.6,
         "objects": [
-            {"id": "person-1", "kind": "person", "description": "woman in red", "layer_index": 1}
+            {"id": "person-1", "kind": "person", "description": "woman in red", "layer_index": 1},
+            {"id": "plant-1", "kind": "object", "description": "potted plant", "layer_index": 2},
         ],
     }
 
@@ -172,6 +280,11 @@ def test_scene_planner_uses_vision_and_rejects_incomplete_allocation(tmp_path, m
     assert plan.assigned(1)[0].kind == "person"
     assert calls[0]["input"][0]["content"][1]["image_url"].startswith("data:image/png;base64,")
     assert calls[0]["text"]["format"]["strict"] is True
+    schema = calls[0]["text"]["format"]["schema"]
+    assert schema["$defs"]["SceneObject"]["properties"]["layer_index"]["maximum"] == 2
+    instructions = calls[0]["input"][0]["content"][0]["text"]
+    assert "NEVER assign held items their own entry" in instructions
+    assert "Mirrors MUST be their own" in instructions
     with pytest.raises(UpstreamFailed):
         openai_client.plan_scene(str(path), 4)
     data["objects"] *= 2

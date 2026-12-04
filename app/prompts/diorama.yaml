@@ -10,12 +10,13 @@ craft: |
   How it is built:
   - One flat base panel lies on the table. Every other layer is a flat sheet
     standing upright on it, parallel to the viewer, one behind another.
-  - The base panel and the rearmost backdrop panel are mandatory and count
-    toward the selected layer count; the other layers are standing elements.
+  - The selected layer count includes ONLY standing middle layers and the upright
+    rearmost backdrop. A separate horizontal base is mandatory and is EXTRA.
   - The rearmost backdrop contains only the distant environment, such as sky,
     distant scenery, or a wall. People, potted plants, furniture, and other
     freestanding scene objects belong to the middle layers, never the backdrop.
-  - The server adds a separate 20mm glue tab below each standing piece's artwork.
+  - The server adds a separate glue tab below each standing piece's artwork:
+    up to 20mm for large pieces, proportionally shorter for small pieces.
     The customer folds this tab and glues it to the base, without losing artwork height.
   - The server adds two triangular folding side wings to the backdrop. Each wing
     has its own bottom glue tab; the wings fold toward the front onto the base.
@@ -34,6 +35,12 @@ craft: |
   - Each person is ONE complete connected cut-out: head, body, arms, clothing,
     and legs stay together. Never split a person across pieces or depth layers.
     Keep different people separate and do not merge a person with nearby props.
+    Worn accessories and held items, including phones, remain attached to their person.
+    Treat a plant, its leaves, trunk and pot as one complete standing assembly.
+    Windows and frames remain on the backdrop. Mirrors are separate standing
+    pieces, including their frame and a plain muted mirror face. Complete their
+    lower edge so they reach the base. Never paint a mirror into the backdrop.
+    Do not paint any reflected person, reflected scenery or detailed reflections.
   - One middle layer may contain MULTIPLE separate people and props. Layer count
     is NOT object count. Retain every object exactly once across the depth groups.
   - Never merge foreground objects into the backdrop. Avoid confetti,
@@ -43,11 +50,14 @@ craft: |
     ground texture. The backdrop has only the vertical or distant environment.
     People and freestanding objects belong to neither surface.
   - Every piece needs a flat-ish bottom edge wide enough to take a glue tab.
+  - Simplify the entire scene into large readable colour areas. Use a few rounded
+    leaf groups instead of individual leaves, broad hair masses instead of strands,
+    and calm plain surfaces instead of tiny texture, shine or dappled sunlight.
 
 system: |
   You are generating artwork for a layered paper diorama (shadow box).
-  The final piece has 3 to 5 layers in total, including one horizontal base
-  and one upright rearmost backdrop, viewed from the front at eye level.
+  The final piece has 3 to 5 standing layers, including the upright rearmost
+  backdrop, PLUS one separate horizontal base, viewed from the front at eye level.
 
   Hard constraints:
   - Front-facing, orthographic-like composition. No extreme perspective.

@@ -52,6 +52,7 @@ class Shape:
     height: int  # 가장 큰 덩어리의 세로
     canvas_width: int
     fill: float = 1.0  # 가장 큰 덩어리 바운딩 박스 안의 불투명 비율
+    touches_edge: bool = False
 
     @property
     def ratio(self) -> float:
@@ -66,6 +67,11 @@ class Shape:
 EMPTY = Problem("EMPTY", "The layer came back empty. Draw the requested content.")
 
 PROBLEMS = {
+    "CLIPPED_SUBJECT": Problem(
+        "CLIPPED_SUBJECT",
+        "A standing subject touches the canvas edge and may be cut off. "
+        "Reconstruct the complete silhouette, leaving transparent padding on EVERY side.",
+    ),
     "PANEL_SHAPE": Problem(
         "PANEL_SHAPE",
         "The panel was not a solid rectangle. Draw ONE filled rectangular panel "
@@ -115,13 +121,15 @@ PROBLEMS = {
 }
 
 
-def inspect(path: str, orientation: str = "landscape") -> Shape:
+def inspect(path: str, orientation: str = "landscape", role: str | None = None) -> Shape:
     """레이어 PNG를 열어 실제로 그려진 덩어리를 센다."""
     mask = load_mask(path)
     width, _height, _base = scene_dimensions(orientation)
     min_side = max(1, int(MIN_PIECE_MM * mask.width / width))
     boxes = components(mask, min_area=min_side * min_side)
-    boxes = [b for b in boxes if b.width >= min_side and b.height >= min_side]
+    boxes = [
+        b for b in boxes if b.width >= min_side and b.height >= (1 if role == "base" else min_side)
+    ]
     if not boxes:
         return Shape(piece_count=0, width=0, height=0, canvas_width=mask.width)
     biggest = max(boxes, key=lambda b: b.area)
@@ -134,6 +142,9 @@ def inspect(path: str, orientation: str = "landscape") -> Shape:
             sum(row[biggest.x : biggest.right]) for row in mask.rows[biggest.y : biggest.bottom]
         )
         / biggest.area,
+        touches_edge=any(
+            b.x <= 0 or b.y <= 0 or b.right >= mask.width or b.bottom >= mask.height for b in boxes
+        ),
     )
 
 
@@ -155,6 +166,8 @@ def check_layer(
     found: list[str] = []
 
     if shape is not None:
+        if role == "mid" and shape.touches_edge:
+            found.append("CLIPPED_SUBJECT")
         if role in {"base", "back"} and shape.fill < 0.9:
             found.append("PANEL_SHAPE")
         if role == "base":
@@ -206,7 +219,7 @@ def require_layers(layers: list[dict], orientation: str = "landscape") -> None:
     _width, _height, base = scene_dimensions(orientation)
     count = len(ordered)
     if (
-        count not in (3, 4, 5)
+        count not in (4, 5, 6)
         or [layer["index"] for layer in ordered] != list(range(count))
         or [layer["role"] for layer in ordered] != ["base"] + ["mid"] * (count - 2) + ["back"]
     ):

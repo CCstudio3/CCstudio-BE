@@ -23,7 +23,7 @@ class BlueprintCreateRequest(CamelModel):
 
 
 class LayerSpec(CamelModel):
-    index: int
+    index: int = Field(description="서 있는 레이어는 0부터, 별도 밑판은 -1")
     role: str  # base | mid | back
     width_mm: float
     height_mm: float
@@ -37,9 +37,13 @@ class BlueprintResult(CamelModel):
     blueprint_id: str
     draft_id: str
     no: int
-    layer_count: int
+    layer_count: int = Field(description="밑판을 제외한 중간 레이어와 맨 뒤판의 개수")
     preview_url: str
     layers: list[LayerSpec]
+    base: LayerSpec | None = Field(default=None, description="레이어 수에 포함되지 않는 별도 밑판")
+    sheet_preview_urls: list[str] = Field(
+        default_factory=list, description="접착면·날개·지지대·재단선을 포함한 A4별 SVG 도면 URL"
+    )
     supports: int
     sheet_count: int
 

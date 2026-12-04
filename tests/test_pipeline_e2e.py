@@ -54,6 +54,7 @@ class FakeOpenAI:
             ground="sand",
             backdrop="sky and distant sea",
             ground_boundary="horizon at 65 percent from the top",
+            ground_boundary_y=0.65,
             objects=[
                 {
                     "id": f"{index}-{obj}",
@@ -61,10 +62,17 @@ class FakeOpenAI:
                     "description": f"standing cut-out {obj} at depth {index}",
                     "layer_index": index,
                 }
-                for index in range(1, layer_count - 1)
+                for index in range(1, layer_count)
                 for obj in range(3)
             ],
         ).validate_layers(layer_count)
+
+    def review_layer(self, draft_path, layer_path, scene, index, role="mid"):
+        from app.services.scene_plan import LayerReview
+
+        return LayerReview(
+            missing_ids=[], split_person_ids=[], merged_person_ids=[], unexpected_content=[]
+        )
 
     def split_layer(
         self,
@@ -109,7 +117,7 @@ def ctx(client, monkeypatch, output_root):
     fake = FakeOpenAI()
     import app.services.openai_client as real
 
-    for attr in ("generate_draft", "split_layer", "complete", "plan_scene"):
+    for attr in ("generate_draft", "split_layer", "complete", "plan_scene", "review_layer"):
         monkeypatch.setattr(real, attr, getattr(fake, attr))
 
     return client, fake, output_root
@@ -178,7 +186,8 @@ def test_whole_pipeline_ends_in_a_pdf_on_disk(ctx):
 
     result = bp_job["result"]
     assert result["layerCount"] == 3
-    assert [layer["role"] for layer in result["layers"]] == ["base", "mid", "back"]
+    assert [layer["role"] for layer in result["layers"]] == ["mid", "mid", "back"]
+    assert result["base"]["role"] == "base"
     assert all(layer["imageUrl"].startswith("/api/v1/files/") for layer in result["layers"])
     assert result["sheetCount"] >= 1
     assert result["supports"] >= 1
@@ -216,8 +225,8 @@ def test_whole_pipeline_ends_in_a_pdf_on_disk(ctx):
 
     # 호출 수: 시안 1 + 레이어 3 + 구성품 1. 최종 렌더에는 AI가 없다.
     assert fake.draft_calls == 1
-    assert fake.split_calls == 3
-    assert fake.split_roles == ["base", "mid", "back"]
+    assert fake.split_calls == 4
+    assert fake.split_roles == ["base", "mid", "mid", "back"]
 
 
 def test_identical_input_reuses_the_draft_without_calling_ai(ctx):
@@ -263,7 +272,7 @@ def test_target_layer_regeneration_calls_the_model_once(ctx):
         headers=headers,
     ).json()
     _poll(client, headers, r["jobId"])
-    assert fake.split_calls == 3
+    assert fake.split_calls == 4
 
     r = client.post(
         f"/api/v1/sessions/{sid}/diorama/blueprints",
@@ -272,7 +281,7 @@ def test_target_layer_regeneration_calls_the_model_once(ctx):
     ).json()
     bp = _poll(client, headers, r["jobId"])
     assert bp["status"] == "succeeded", bp
-    assert fake.split_calls == 4  # 3 + 1. 나머지 두 장은 재사용했다
+    assert fake.split_calls == 5  # 밑판 + 레이어 3장 이후, 지정 레이어 한 장만 재생성
     assert len(bp["result"]["layers"]) == 3
 
 
@@ -572,16 +581,14 @@ def test_a_wrong_base_is_regenerated_once(ctx):
 
     assert bp["status"] == "succeeded", bp
     # 레이어 3장 + 밑판 재생성 1회
-    assert fake.split_calls == 4
-    assert fake.split_roles == ["base", "base", "mid", "back"]
+    assert fake.split_calls == 5
+    assert fake.split_roles == ["base", "base", "mid", "mid", "back"]
     assert len(fake.corrections) == 1
     assert "base panel" in fake.corrections[0].lower()
-    assert [layer["role"] for layer in bp["result"]["layers"]] == ["base", "mid", "back"]
+    assert [layer["role"] for layer in bp["result"]["layers"]] == ["mid", "mid", "back"]
 
 
-def test_a_base_that_stays_wrong_does_not_fail_the_job(ctx):
-    """두 번째도 어긋나면 받아들인다. 손님은 그림을 받아야 하고,
-    어긋난 레이어는 화면 3에서 지목해 다시 뽑을 수 있다."""
+def test_a_base_that_stays_wrong_fails_instead_of_publishing_an_invalid_design(ctx):
     client, fake, _ = ctx
     fake.bad_base_until = 99
     sid, headers = _start_session(client)
@@ -601,13 +608,12 @@ def test_a_base_that_stays_wrong_does_not_fail_the_job(ctx):
     ).json()
     bp = _poll(client, headers, r["jobId"])
 
-    assert bp["status"] == "succeeded", bp
-    assert fake.split_calls == 4  # 두 번까지만. 세 번째는 부르지 않는다
-    assert len(bp["result"]["layers"]) == 3
-    base = bp["result"]["layers"][0]
-    assert "BASE_NARROW" in base["warnings"]
+    assert bp["status"] == "failed", bp
+    assert fake.split_calls == 2  # 잘못된 밑판은 한 번 재생성 후 중단한다.
+    assert bp["error"]["code"] == "LAYOUT_FAILED"
+    assert "밑판" in bp["error"]["message"]
     saved = client.get(f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers).json()
-    assert saved[0]["layers"][0]["warnings"] == base["warnings"]
+    assert saved == []
 
 
 def test_a_good_layer_is_never_regenerated(ctx):
@@ -629,7 +635,7 @@ def test_a_good_layer_is_never_regenerated(ctx):
         headers=headers,
     ).json()
     assert _poll(client, headers, r["jobId"])["status"] == "succeeded"
-    assert fake.split_calls == 3
+    assert fake.split_calls == 4
     assert fake.corrections == []
     back = client.get(f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers).json()[0][
         "layers"
@@ -653,7 +659,7 @@ def test_only_a_valid_background_can_become_the_winged_backdrop(ctx, bad_attempt
         json={"acknowledged": True},
     ).json()
     job = _poll(client, headers, created["jobId"])
-    assert fake.split_roles == ["base", "mid", "back", "back"]
+    assert fake.split_roles == ["base", "mid", "mid", "back", "back"]
     assert len(fake.corrections) == 1
     if bad_attempts == 1:
         assert job["status"] == "succeeded", job

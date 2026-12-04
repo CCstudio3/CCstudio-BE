@@ -2121,6 +2121,7 @@ components:
         layerCount:
           type: integer
           title: Layercount
+          description: 밑판을 제외한 중간 레이어와 맨 뒤판의 개수
         previewUrl:
           type: string
           title: Previewurl
@@ -2129,6 +2130,17 @@ components:
             $ref: '#/components/schemas/LayerSpec'
           type: array
           title: Layers
+        base:
+          anyOf:
+          - $ref: '#/components/schemas/LayerSpec'
+          - type: 'null'
+          description: 레이어 수에 포함되지 않는 별도 밑판
+        sheetPreviewUrls:
+          items:
+            type: string
+          type: array
+          title: Sheetpreviewurls
+          description: 접착면·날개·지지대·재단선을 포함한 A4별 SVG 도면 URL
         supports:
           type: integer
           title: Supports
@@ -2468,6 +2480,7 @@ components:
         index:
           type: integer
           title: Index
+          description: 서 있는 레이어는 0부터, 별도 밑판은 -1
         role:
           type: string
           title: Role

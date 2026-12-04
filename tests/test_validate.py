@@ -159,7 +159,8 @@ def _layers():
     return [
         {"index": 0, "role": "base", "pieces": _measured(BASE_PLATE)},
         {"index": 1, "role": "mid", "pieces": _measured((40, 90))},
-        {"index": 2, "role": "back", "pieces": _measured((SCENE_WIDTH, 100))},
+        {"index": 2, "role": "mid", "pieces": _measured((40, 90))},
+        {"index": 3, "role": "back", "pieces": _measured((SCENE_WIDTH, 100))},
     ]
 
 

@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from app.papercraft.constants import scene_dimensions
+from app.services.scene_plan import PLAN_POLICY
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
 
@@ -66,14 +67,16 @@ def build_draft_prompt(
         "standing cut-out. Do not remove a person or prop to simplify the layer count. "
         "A layer is a depth group and can contain MULTIPLE independent cut-out pieces. "
         "Keep people separate from other people and from nearby props."
+        " Keep held/worn accessories, phones and clothes attached to their person. "
+        "Treat each plant and its pot as one standing assembly."
     )
     if decoration_en:
         parts.append(f"Scene details: {decoration_en}")
     if extra_request_en:
         parts.append(f"Additional request: {extra_request_en}")
     parts.append(
-        f"Plan exactly {layer_count} physical layers: one horizontal ground base, "
-        f"{layer_count - 2} groups of upright middle-ground objects, and one vertical "
+        f"Plan exactly {layer_count} standing layers, EXCLUDING the separate ground base: "
+        f"{layer_count - 1} groups of upright middle-ground objects, and one vertical "
         "distant backdrop. Make the ground/backdrop boundary clear. "
         "Keep all scene objects even when several share a depth group."
     )
@@ -107,7 +110,7 @@ def draft_hash(
     """
     return input_hash(
         kind="draft",
-        policy="whole-people-v2",
+        policy=PLAN_POLICY,
         orientation=orientation,
         asset=reference_asset_id or "",
         style=art_style or "",
@@ -126,7 +129,7 @@ def blueprint_hash(
 ) -> str:
     return input_hash(
         kind="blueprint",
-        backdrop_policy="object-plan-v2",
+        backdrop_policy=PLAN_POLICY,
         draft=draft_id,
         layers=layer_count,
         target="all" if target_layer is None else target_layer,
@@ -139,7 +142,7 @@ def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> st
     """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
     return input_hash(
         kind="layer",
-        backdrop_policy="object-plan-v2",
+        backdrop_policy=PLAN_POLICY,
         draft=draft_id,
         index=layer_index,
         role=role,
@@ -148,7 +151,5 @@ def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> st
 
 
 def roles_for(layer_count: int) -> list[str]:
-    """base가 맨 앞, back이 맨 뒤. 가운데는 전부 mid."""
-    if layer_count < 2:
-        return ["base"]
-    return ["base"] + ["mid"] * (layer_count - 2) + ["back"]
+    """선택 개수는 서 있는 레이어 수다. 밑판 한 장은 별도로 추가한다."""
+    return ["base"] + ["mid"] * (layer_count - 1) + ["back"]

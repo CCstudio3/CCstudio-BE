@@ -93,7 +93,7 @@ def test_tabs_and_wings_are_drawn_by_the_server_not_the_image_model():
     assert "server adds two triangular folding side wings" in text
     assert "do not include wings or tabs in this image" in text
     assert "artwork only" in text
-    assert "transparent space above and below" in _split("base")
+    assert "transparent space above the strip" in _split("base")
 
 
 def test_a_correction_is_appended_only_when_given():
@@ -112,7 +112,7 @@ def test_the_edit_note_survives_a_correction():
 def test_roles_always_start_with_base_and_end_with_back():
     for count in (3, 4, 5):
         roles = prompt.roles_for(count)
-        assert len(roles) == count
+        assert len(roles) == count + 1
         assert roles[0] == "base"
         assert roles[-1] == "back"
         assert set(roles[1:-1]) <= {"mid"}

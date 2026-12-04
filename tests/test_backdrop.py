@@ -127,6 +127,11 @@ def test_an_old_merged_backdrop_is_rejected_before_printing(storage_root):
         },
         {
             "index": 2,
+            "role": "mid",
+            "pieces": [{"widthMm": 35, "heightMm": 70, "cropPath": "unused.png"}],
+        },
+        {
+            "index": 3,
             "role": "back",
             "imagePath": "old_merged.png",
             "pieces": [{"widthMm": SCENE_WIDTH, "heightMm": 100, "cropPath": "old_merged.png"}],

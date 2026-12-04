@@ -144,7 +144,7 @@ def test_queued_draft_keeps_original_input(client, fake_ai, paused, monkeypatch)
     _run(*paused[-1])
     assert "Scene details: original" in prompts[0]
     assert "changed" not in prompts[0]
-    assert "exactly 3 physical layers" in prompts[0]
+    assert "exactly 3 standing layers" in prompts[0]
 
 
 def test_queued_blueprint_keeps_selected_draft_and_layer_count(client, fake_ai, paused):
@@ -168,7 +168,7 @@ def test_queued_blueprint_keeps_selected_draft_and_layer_count(client, fake_ai, 
     with SessionLocal() as db:
         bp = bc.latest(db, sid)
         assert bp.draft_id == draft["draftId"]
-        assert len(bc.layers(db, bp.id)) == 3
+        assert len(bc.layers(db, bp.id)) == 4
 
 
 @pytest.mark.parametrize("change", ["draft", "layer_count"])
@@ -209,7 +209,7 @@ def test_reused_layers_survive_expiration_of_the_source_blueprint(
     )
     assert r.status_code == 202
     _run(*paused[-1])
-    assert fake_ai.split_calls == 4
+    assert fake_ai.split_calls == 5
     with SessionLocal() as db:
         old = bc.layers(db, original["blueprintId"])[0]
         new = bc.layers(db, bc.latest(db, sid).id)[0]
