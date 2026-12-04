@@ -51,6 +51,13 @@ class BlueprintItem(CamelModel):
     sheet_count: int | None = None
 
 
+class AssetUploadResponse(CamelModel):
+    asset_id: str
+    signed_url: str
+    width: int
+    height: int
+
+
 class SessionState(CamelModel):
     session_id: str
     program: str | None
@@ -58,6 +65,7 @@ class SessionState(CamelModel):
     quotas: Quotas
     acknowledged: Acknowledged
     input: DioramaInputSchema
+    reference_asset: AssetUploadResponse | None = None
     drafts: list[DraftItem]
     blueprints: list[BlueprintItem]
     active_job_id: str | None
@@ -69,10 +77,3 @@ class ProgramSelectRequest(CamelModel):
 
 class AcknowledgementRequest(CamelModel):
     key: str  # intro | beforeBlueprint
-
-
-class AssetUploadResponse(CamelModel):
-    asset_id: str
-    signed_url: str
-    width: int
-    height: int

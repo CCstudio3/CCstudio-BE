@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.db import transactional
-from app.core.errors import InvalidInput, ProgramNotAvailable, SessionLocked
+from app.core.errors import InvalidInput, ProgramNotAvailable, SessionLocked, SessionNotFound
 from app.core.security import sign_url
 from app.core.session_lock import session_mutation
 from app.crud import blueprint as blueprint_crud
@@ -12,6 +12,7 @@ from app.crud import session as session_crud
 from app.models import Session as SessionModel
 from app.schemas.session import (
     Acknowledged,
+    AssetUploadResponse,
     BlueprintItem,
     DioramaInputSchema,
     DraftItem,
@@ -50,6 +51,21 @@ def create_session(db: DbSession) -> SessionCreateResponse:
 def get_state(db: DbSession, sess: SessionModel) -> SessionState:
     """로고 클릭 후 복귀 시 이 한 번으로 화면 전체를 복원한다(요구사항 4)."""
     row = session_crud.get_input(db, sess.id)
+    reference = None
+    if row.reference_asset_id:
+        from app.services.asset_service import require_owned_asset
+
+        try:
+            asset = require_owned_asset(db, sess, row.reference_asset_id)
+        except SessionNotFound:
+            pass
+        else:
+            reference = AssetUploadResponse(
+                asset_id=asset.id,
+                signed_url=sign_url(asset.path),
+                width=asset.width,
+                height=asset.height,
+            )
     drafts = [
         DraftItem(
             draft_id=d.id,
@@ -68,6 +84,7 @@ def get_state(db: DbSession, sess: SessionModel) -> SessionState:
             sheet_count=b.sheet_count,
         )
         for b in blueprint_crud.list_by_session(db, sess.id)
+        if b.preview_path
     ]
     return SessionState(
         session_id=sess.id,
@@ -82,6 +99,7 @@ def get_state(db: DbSession, sess: SessionModel) -> SessionState:
             extra_request=row.extra_request,
             layer_count=row.layer_count,
         ),
+        reference_asset=reference,
         drafts=drafts,
         blueprints=blueprints,
         active_job_id=sess.active_job_id,

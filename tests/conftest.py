@@ -77,6 +77,13 @@ def storage_root() -> Path:
     return settings.storage_dir
 
 
+@pytest.fixture(autouse=True)
+def fake_image_moderation(monkeypatch):
+    from app.services import openai_client
+
+    monkeypatch.setattr(openai_client, "moderate_image", lambda path: False)
+
+
 @pytest.fixture
 def output_root() -> Path:
     from app.core.config import settings

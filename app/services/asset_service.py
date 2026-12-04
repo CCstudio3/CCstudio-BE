@@ -11,7 +11,7 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import settings
-from app.core.db import transaction, transactional
+from app.core.db import transactional
 from app.core.errors import InvalidInput, SessionLocked, SessionNotFound
 from app.core.ids import new_id
 from app.core.security import sign_url
@@ -39,8 +39,22 @@ def require_owned_asset(db: DbSession, sess: SessionModel, asset_id: str):
     return row
 
 
-@session_mutation
 def upload(db: DbSession, sess: SessionModel, file: UploadFile) -> AssetUploadResponse:
+    asset_id, rel, width, height = _prepare_upload(db, sess, file)
+    dest = settings.storage_dir / rel
+    try:
+        # External inspection must not block staff reset.
+        moderation.check_image(str(dest))
+        return _record_upload(db, sess, asset_id, rel, width, height)
+    except FileNotFoundError as exc:
+        raise SessionNotFound("사진 파일이 삭제되었습니다. 다시 올려주세요.") from exc
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+@session_mutation
+def _prepare_upload(db: DbSession, sess: SessionModel, file: UploadFile):
     if sess.state in LOCKED_STATES:
         raise SessionLocked
 
@@ -70,18 +84,17 @@ def upload(db: DbSession, sess: SessionModel, file: UploadFile) -> AssetUploadRe
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise InvalidInput("이미지를 읽을 수 없습니다.") from exc
 
-    try:
-        moderation.check_image(str(dest))
-    except Exception:
-        dest.unlink(missing_ok=True)  # 걸리면 저장조차 하지 않는다
-        raise
+    return asset_id, rel, width, height
 
-    try:
-        with transaction(db):
-            asset_crud.create(db, asset_id, sess.id, rel, width, height)
-    except Exception:
-        dest.unlink(missing_ok=True)
-        raise
+
+@session_mutation
+@transactional
+def _record_upload(db: DbSession, sess: SessionModel, asset_id, rel, width, height):
+    if sess.state in LOCKED_STATES:
+        raise SessionLocked
+    if not (settings.storage_dir / rel).is_file():
+        raise SessionNotFound("사진 파일이 삭제되었습니다. 다시 올려주세요.")
+    asset_crud.create(db, asset_id, sess.id, rel, width, height)
     return AssetUploadResponse(
         asset_id=asset_id, signed_url=sign_url(rel), width=width, height=height
     )

@@ -31,17 +31,40 @@ class FakeOpenAI:
         self.split_calls = 0
         self.text_calls = 0
         self.split_roles: list[str] = []
+        self.corrections: list[str] = []
+        # 규격 검사 테스트용. 첫 밑판을 일부러 규격 밖으로 그린다.
+        self.bad_base_until = 0
+        self.bad_back_until = 0
 
     def generate_draft(self, prompt, reference_path=None):
         self.draft_calls += 1
         return _png([(0, 0, W - 1, H - 1)], (240, 200, 150, 255))
 
-    def split_layer(self, draft_path, layer_index, layer_count, role, style_prompt, edit_note=""):
+    def split_layer(
+        self,
+        draft_path,
+        layer_index,
+        layer_count,
+        role,
+        style_prompt,
+        edit_note="",
+        correction="",
+    ):
         self.split_calls += 1
         self.split_roles.append(role)
+        if correction:
+            self.corrections.append(correction)
         if role == "base":
-            return _png([(0, 420, W - 1, H - 1)], (230, 200, 140, 255))
+            if self.bad_base_until > 0:
+                self.bad_base_until -= 1
+                # 밑판 자리에 야자수 한 그루. 세로로 길쭉하고 폭도 좁다.
+                return _png([(330, 60, 430, H - 1)], (90, 140, 70, 255))
+            # 가로로 넓고 얕은 바닥판
+            return _png([(0, 340, W - 1, H - 1)], (230, 200, 140, 255))
         if role == "back":
+            if self.bad_back_until > 0:
+                self.bad_back_until -= 1
+                return _png([(0, 0, 300, 330), (420, 0, W - 1, 330)])
             return _png([(0, 0, W - 1, 330)], (250, 180, 120, 255))
         # 가운데: 인물 하나 + 멀리 떨어진 야자수 둘
         return _png([(300, 180, 420, 470), (60, 90, 130, 470), (640, 100, 710, 470)])
@@ -491,3 +514,129 @@ def test_idempotency_keys_do_not_leak_between_sessions(ctx):
     assert b["jobId"] != a["jobId"]
     _poll(client, headers_b, b["jobId"])
     assert fake.draft_calls == 2
+
+
+def test_a_wrong_base_is_regenerated_once(ctx):
+    """밑판 자리에 밑판이 왔는지 서버가 검사한다.
+
+    역할을 지정해도 모델이 못 알아들을 수 있다. 규격에서 벗어나면 무엇이 틀렸는지
+    말해주고 한 번만 다시 부른다. 이미지 호출 한 번이 그대로 돈이다.
+    """
+    client, fake, _ = ctx
+    fake.bad_base_until = 1  # 첫 밑판만 야자수로 돌려준다
+    sid, headers = _start_session(client)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/drafts",
+        json={"includeExtraRequest": False},
+        headers=headers,
+    ).json()
+    draft = _poll(client, headers, r["jobId"])["result"]
+    client.post(f"/api/v1/sessions/{sid}/diorama/drafts/{draft['draftId']}/select", headers=headers)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/blueprints",
+        json={"targetLayer": None, "layerEditText": "", "acknowledged": True},
+        headers=headers,
+    ).json()
+    bp = _poll(client, headers, r["jobId"])
+
+    assert bp["status"] == "succeeded", bp
+    # 레이어 3장 + 밑판 재생성 1회
+    assert fake.split_calls == 4
+    assert fake.split_roles == ["base", "base", "mid", "back"]
+    assert len(fake.corrections) == 1
+    assert "base panel" in fake.corrections[0].lower()
+    assert [layer["role"] for layer in bp["result"]["layers"]] == ["base", "mid", "back"]
+
+
+def test_a_base_that_stays_wrong_does_not_fail_the_job(ctx):
+    """두 번째도 어긋나면 받아들인다. 손님은 그림을 받아야 하고,
+    어긋난 레이어는 화면 3에서 지목해 다시 뽑을 수 있다."""
+    client, fake, _ = ctx
+    fake.bad_base_until = 99
+    sid, headers = _start_session(client)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/drafts",
+        json={"includeExtraRequest": False},
+        headers=headers,
+    ).json()
+    draft = _poll(client, headers, r["jobId"])["result"]
+    client.post(f"/api/v1/sessions/{sid}/diorama/drafts/{draft['draftId']}/select", headers=headers)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/blueprints",
+        json={"targetLayer": None, "layerEditText": "", "acknowledged": True},
+        headers=headers,
+    ).json()
+    bp = _poll(client, headers, r["jobId"])
+
+    assert bp["status"] == "succeeded", bp
+    assert fake.split_calls == 4  # 두 번까지만. 세 번째는 부르지 않는다
+    assert len(bp["result"]["layers"]) == 3
+    base = bp["result"]["layers"][0]
+    assert "BASE_NARROW" in base["warnings"]
+    saved = client.get(f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers).json()
+    assert saved[0]["layers"][0]["warnings"] == base["warnings"]
+
+
+def test_a_good_layer_is_never_regenerated(ctx):
+    """검사를 통과하면 추가 호출이 없다. 검사가 돈을 새게 하면 안 된다."""
+    client, fake, _ = ctx
+    sid, headers = _start_session(client)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/drafts",
+        json={"includeExtraRequest": False},
+        headers=headers,
+    ).json()
+    draft = _poll(client, headers, r["jobId"])["result"]
+    client.post(f"/api/v1/sessions/{sid}/diorama/drafts/{draft['draftId']}/select", headers=headers)
+
+    r = client.post(
+        f"/api/v1/sessions/{sid}/diorama/blueprints",
+        json={"targetLayer": None, "layerEditText": "", "acknowledged": True},
+        headers=headers,
+    ).json()
+    assert _poll(client, headers, r["jobId"])["status"] == "succeeded"
+    assert fake.split_calls == 3
+    assert fake.corrections == []
+    back = client.get(f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers).json()[0][
+        "layers"
+    ][-1]
+    assert back["hasWings"] is True
+    assert back["needsSupport"] is False
+
+
+@pytest.mark.parametrize("bad_attempts", [1, 99])
+def test_only_a_valid_background_can_become_the_winged_backdrop(ctx, bad_attempts):
+    client, fake, _ = ctx
+    fake.bad_back_until = bad_attempts
+    sid, headers = _start_session(client)
+    draft_job = client.post(
+        f"/api/v1/sessions/{sid}/diorama/drafts", headers=headers, json={}
+    ).json()
+    assert _poll(client, headers, draft_job["jobId"])["status"] == "succeeded"
+    created = client.post(
+        f"/api/v1/sessions/{sid}/diorama/blueprints",
+        headers=headers,
+        json={"acknowledged": True},
+    ).json()
+    job = _poll(client, headers, created["jobId"])
+    assert fake.split_roles == ["base", "mid", "back", "back"]
+    assert len(fake.corrections) == 1
+    if bad_attempts == 1:
+        assert job["status"] == "succeeded", job
+        assert job["result"]["layers"][-1]["hasWings"] is True
+        assert job["result"]["layers"][-1]["warnings"] == []
+    else:
+        assert job["status"] == "failed", job
+        assert job["error"]["code"] == "LAYOUT_FAILED"
+        state = client.get(f"/api/v1/sessions/{sid}", headers=headers).json()
+        assert state["quotas"]["blueprint"]["used"] == 0
+        assert state["activeJobId"] is None
+        assert state["blueprints"] == []
+        assert (
+            client.get(f"/api/v1/sessions/{sid}/diorama/blueprints", headers=headers).json() == []
+        )

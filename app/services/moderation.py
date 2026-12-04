@@ -5,8 +5,8 @@
 
 import logging
 
-from app.core.config import settings
 from app.core.errors import ContentRejected
+from app.services import openai_client
 
 log = logging.getLogger(__name__)
 
@@ -39,12 +39,6 @@ def check_text(text: str) -> None:
 
 
 def check_image(path: str) -> None:
-    """업로드 즉시 돈다. 키가 없으면 통과시킨다.
-
-    매장 운영을 막지 않기 위해서다. 키 없이 돌릴 일은 개발 중뿐이고, 그때는
-    손님 사진도 없다.
-    """
-    if not settings.openai_api_key:
-        return
-    # TODO: 모더레이션 엔드포인트 연결. 지금은 업로드를 막지 않는다.
-    return
+    """업로드 이미지를 검사한다. 검사 오류는 통과시키지 않고 호출자에게 전달한다."""
+    if openai_client.moderate_image(path):
+        raise ContentRejected("사용할 수 없는 사진입니다. 다른 사진을 올려주세요.")
