@@ -1,0 +1,167 @@
+"""생성 파이프라인의 공통 부품.
+
+저장 경로 규칙, 썸네일, 레이어 합성, 측정 결과 ↔ papercraft 자료형 변환.
+서비스 세 개가 같은 일을 세 번 적지 않도록 여기에 모았다.
+
+이 모듈은 OpenAI를 import하지 않는다. AI 호출은 openai_client에만 있다.
+"""
+
+import json
+from pathlib import Path
+
+from app.core.config import settings
+from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, SCENE_WIDTH
+from app.papercraft.layout import Piece
+from app.papercraft.measure import crop_pieces
+
+THUMB_EDGE = 480
+
+
+def storage_path(rel: str) -> Path:
+    return settings.storage_dir / rel
+
+
+def save_png(data: bytes, rel: str) -> str:
+    """바이트를 storage 아래에 쓰고 상대 경로를 돌려준다. 서명 URL의 key가 된다."""
+    dest = storage_path(rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    return rel
+
+
+def save_thumb(src_rel: str, rel: str) -> str:
+    """캐러셀 썸네일. 원본을 그대로 네 장 띄우면 태블릿이 버벅인다."""
+    from PIL import Image
+
+    dest = storage_path(rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(storage_path(src_rel)) as im:
+        im = im.convert("RGBA")
+        im.thumbnail((THUMB_EDGE, THUMB_EDGE))
+        im.save(dest, format="PNG")
+    return rel
+
+
+def compose_preview(layer_rels: list[str], rel: str) -> str:
+    """레이어를 뒤에서 앞으로 겹쳐 한 장으로. 화면 3의 전체 미리보기.
+
+    레이어 순서는 base, mid..., back이므로 뒤에서부터 깔아야 앞 요소가 위에 온다.
+    """
+    from PIL import Image
+
+    if not layer_rels:
+        raise ValueError("합성할 레이어가 없습니다.")
+
+    paths = [storage_path(r) for r in layer_rels]
+    with Image.open(paths[0]) as first:
+        size = first.size
+
+    canvas = Image.new("RGBA", size, (255, 255, 255, 255))
+    for path in reversed(paths):
+        with Image.open(path) as im:
+            layer = im.convert("RGBA")
+            if layer.size != size:
+                layer = layer.resize(size)
+            canvas.alpha_composite(layer)
+
+    dest = storage_path(rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    canvas.convert("RGB").save(dest, format="PNG")
+    return rel
+
+
+def measure_layer(
+    layer_rel: str, session_id: str, blueprint_id: str, index: int, role: str = "mid"
+) -> list[dict]:
+    """레이어 PNG → 오릴 조각 목록. 잘라낸 PNG도 같이 쓴다.
+
+    돌려주는 dict는 JSON으로 바로 저장할 수 있게 BBox 객체를 빼고 숫자만 남긴다.
+    """
+    out_dir = storage_path(f"{session_id}/blueprints/{blueprint_id}/pieces")
+    from PIL import Image
+
+    with Image.open(storage_path(layer_rel)) as im:
+        if role == "base":
+            im = im.convert("RGBA")
+            bounds = im.getchannel("A").point(lambda a: 255 if a >= 16 else 0).getbbox()
+            if bounds is None:
+                return []
+            out_dir.mkdir(parents=True, exist_ok=True)
+            crop = out_dir / f"L{index}_01.png"
+            im.crop(bounds).save(crop)
+            return [
+                {
+                    "widthMm": BASE_PLATE[0],
+                    "heightMm": BASE_PLATE[1],
+                    "xMm": 0.0,
+                    "yMm": 0.0,
+                    "cropPath": str(crop.relative_to(settings.storage_dir)),
+                }
+            ]
+        scene_width = min(SCENE_WIDTH, LAYER_MAX_HEIGHT * im.width / im.height)
+    measured = crop_pieces(
+        str(storage_path(layer_rel)), str(out_dir), f"L{index}", scene_width_mm=scene_width
+    )
+
+    root = settings.storage_dir
+    cleaned = []
+    for m in measured:
+        crop = Path(m["crop_path"])
+        cleaned.append(
+            {
+                "widthMm": round(m["width_mm"], 2),
+                "heightMm": round(m["height_mm"], 2),
+                "xMm": round(m["x_mm"], 2),
+                "yMm": round(m["y_mm"], 2),
+                "cropPath": str(crop.relative_to(root)),
+            }
+        )
+    return cleaned
+
+
+def pieces_from_layers(layers: list[dict]) -> tuple[list[Piece], dict[str, str]]:
+    """blueprint_layer 행들 → papercraft가 먹는 Piece 목록과 조각 이미지 경로.
+
+    layers는 [{"index":0,"role":"base","pieces":[...]}, ...] 모양.
+    번호는 1부터 레이어 순서대로 붙는다. 도면의 번호와 지지대 번호가 이 값이다.
+    """
+    pieces: list[Piece] = []
+    images: dict[str, str] = {}
+    no = 0
+    for layer in sorted(layers, key=lambda x: x["index"]):
+        for item in layer.get("pieces", []):
+            no += 1
+            pieces.append(
+                Piece(
+                    no=no,
+                    layer_index=layer["index"],
+                    width_mm=item["widthMm"],
+                    height_mm=item["heightMm"],
+                    label=str(no),
+                    role=layer["role"],
+                )
+            )
+            images[f"piece-{no}"] = str(storage_path(item["cropPath"]))
+    return pieces, images
+
+
+def dumps(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def loads(value: str | None) -> dict:
+    return json.loads(value) if value else {}
+
+
+def layer_dicts(db, blueprint_id: str) -> list[dict]:
+    """blueprint_layer 행들을 pieces_from_layers가 먹는 모양으로."""
+    from app.crud import blueprint as blueprint_crud
+
+    return [
+        {
+            "index": layer.index,
+            "role": layer.role,
+            "pieces": json.loads(layer.pieces_json or "[]"),
+        }
+        for layer in blueprint_crud.layers(db, blueprint_id)
+    ]

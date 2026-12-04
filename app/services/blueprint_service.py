@@ -1,0 +1,302 @@
+"""설계도 생성. 요구사항 15·16.
+
+AI가 사는 단계는 전부 여기다. 확정(final) 단계에는 AI가 없다.
+
+run_blueprint_job 순서와 progress:
+     0  시작
+    15  레이어 분리 시작      split_layer x N          (AI, 제일 긴 구간)
+    55  레이어 분리 완료
+    70  구성품 측정 완료      papercraft.measure       (코드)
+    80  실측 보정             papercraft.measure       (코드)
+    90  지지대·장수 가계산    papercraft.layout        (코드)
+   100  미리보기 합성 완료
+
+targetLayer가 숫자면 그 레이어 1장만 다시 뽑고 나머지는 직전 blueprint의
+blueprint_layer 행을 그대로 재사용한다. 이미지 호출이 N회에서 1회로 줄어든다.
+"""
+
+import logging
+import shutil
+
+from sqlalchemy.orm import Session as DbSession
+
+from app.core.db import transaction
+from app.core.errors import (
+    InvalidInput,
+    JobInProgress,
+    QuotaExceeded,
+    SessionLocked,
+)
+from app.core.files import remove_blueprint_storage
+from app.core.idempotency import recall, remember
+from app.core.queue import enqueue
+from app.core.security import sign_url
+from app.core.session_lock import session_mutation
+from app.crud import blueprint as blueprint_crud
+from app.crud import draft as draft_crud
+from app.crud import job as job_crud
+from app.crud import session as session_crud
+from app.models import Session as SessionModel
+from app.papercraft.layout import LayoutError, plan
+from app.papercraft.support import needs_support
+from app.schemas.diorama import (
+    BlueprintCreateRequest,
+    BlueprintCreateResponse,
+    BlueprintResult,
+    LayerSpec,
+)
+from app.schemas.session import Quota
+from app.services import job_service, moderation, pipeline, prompt
+
+log = logging.getLogger(__name__)
+
+KIND = "blueprint"
+LOCKED_STATES = {"finalizing", "done"}
+
+
+@session_mutation
+def request_blueprint(
+    db: DbSession,
+    sess: SessionModel,
+    body: BlueprintCreateRequest,
+    idempotency_key: str | None = None,
+) -> BlueprintCreateResponse:
+    cached = recall(f"blueprint:{sess.id}", idempotency_key)
+    if cached is not None:
+        return cached
+
+    with transaction(db):
+        response = _prepare_blueprint(db, sess, body)
+    if response.job_id:
+        try:
+            enqueue(response.job_id, run_blueprint_job)
+        except Exception as exc:
+            job_service.fail(db, response.job_id, exc)
+            raise
+    return remember(f"blueprint:{sess.id}", idempotency_key, response)
+
+
+def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateRequest):
+
+    if sess.state in LOCKED_STATES:
+        raise SessionLocked
+    if sess.active_job_id:
+        raise JobInProgress
+    if not (sess.ack_before_bp or body.acknowledged):
+        raise InvalidInput("설계도 생성 안내를 먼저 확인해주세요.", field="acknowledged")
+    if body.acknowledged:
+        sess.ack_before_bp = True
+
+    selected = draft_crud.get_selected(db, sess.id)
+    if selected is None:
+        raise InvalidInput("먼저 시안을 고르세요.", field="draftId")
+
+    row = session_crud.get_input(db, sess.id)
+    if body.target_layer is not None and not 0 <= body.target_layer < row.layer_count:
+        raise InvalidInput("없는 레이어입니다.", targetLayer=body.target_layer)
+    moderation.check_text(body.layer_edit_text)
+
+    previous = None
+    reusable = {}
+    if body.target_layer is not None:
+        roles = prompt.roles_for(row.layer_count)
+        for candidate in reversed(blueprint_crud.list_by_session(db, sess.id)):
+            layers = blueprint_crud.layers(db, candidate.id)
+            if (
+                candidate.draft_id == selected.id
+                and candidate.preview_path
+                and [layer.index for layer in layers] == list(range(row.layer_count))
+                and [layer.role for layer in layers] == roles
+                and all(pipeline.storage_path(layer.image_path).is_file() for layer in layers)
+            ):
+                previous = candidate
+                reusable = reuse_layers(db, candidate.id, body.target_layer)
+                break
+        if previous is None:
+            raise InvalidInput("이 시안과 레이어 수로 전체 설계도를 먼저 만들어주세요.")
+
+    digest = prompt.blueprint_hash(
+        draft_id=selected.id,
+        layer_count=row.layer_count,
+        target_layer=body.target_layer,
+        edit_text=body.layer_edit_text,
+        source_layers=pipeline.dumps({i: layer.input_hash for i, layer in reusable.items()}),
+    )
+    existing = blueprint_crud.find_by_hash(db, sess.id, digest)
+    if existing is not None and existing.preview_path:
+        log.info("blueprint reused for session %s", sess.id)
+        return BlueprintCreateResponse(
+            job_id=None,
+            blueprint_no=existing.no,
+            reused=True,
+            quota=Quota(used=sess.bp_used, limit=sess.bp_limit),
+        )
+
+    if not session_crud.has_quota(sess, KIND):
+        raise QuotaExceeded(
+            "설계도 생성 기회를 모두 사용했습니다.",
+            kind=KIND,
+            used=sess.bp_used,
+            limit=sess.bp_limit,
+        )
+
+    job = job_service.reserve(
+        db,
+        sess,
+        KIND,
+        {
+            "targetLayer": body.target_layer,
+            "editText": body.layer_edit_text,
+            "inputHash": digest,
+            "draftId": selected.id,
+            "previousBlueprintId": previous.id if previous else None,
+            "layerCount": row.layer_count,
+            "artStyle": row.art_style,
+        },
+    )
+    return BlueprintCreateResponse(
+        job_id=job.id,
+        blueprint_no=blueprint_crud.next_no(db, sess.id),
+        reused=False,
+        quota=Quota(used=sess.bp_used, limit=sess.bp_limit),
+    )
+
+
+def _result(db: DbSession, bp) -> BlueprintResult:
+    layers = blueprint_crud.layers(db, bp.id)
+    return BlueprintResult(
+        blueprint_id=bp.id,
+        no=bp.no,
+        layer_count=len(layers),
+        preview_url=sign_url(bp.preview_path) if bp.preview_path else "",
+        layers=[
+            LayerSpec(
+                index=layer.index,
+                role=layer.role,
+                width_mm=layer.width_mm or 0.0,
+                height_mm=layer.height_mm or 0.0,
+                image_url=sign_url(layer.image_path),
+                needs_support=needs_support(layer.height_mm or 0.0) and layer.role != "base",
+            )
+            for layer in layers
+        ],
+        supports=pipeline.loads(bp.spec_json).get("supports", 0),
+        sheet_count=bp.sheet_count or 0,
+    )
+
+
+def list_blueprints(db: DbSession, sess: SessionModel) -> list[BlueprintResult]:
+    return [
+        _result(db, bp) for bp in blueprint_crud.list_by_session(db, sess.id) if bp.preview_path
+    ]
+
+
+def reuse_layers(
+    db: DbSession, prev_blueprint_id: str, except_index: int | None
+) -> dict[int, object]:
+    """targetLayer 재생성 시 건드리지 않는 레이어를 그대로 끌어온다."""
+    if prev_blueprint_id is None:
+        return {}
+    return {
+        layer.index: layer
+        for layer in blueprint_crud.layers(db, prev_blueprint_id)
+        if layer.index != except_index
+    }
+
+
+def run_blueprint_job(job_id: str) -> None:
+    from app.services import openai_client
+
+    with job_service.worker(job_id) as db:
+        with job_service.step(db, job_id) as (_, sess):
+            hint = job_crud.result_hint(db, job_id)
+            draft = draft_crud.get(db, hint["draftId"])
+            reusable = reuse_layers(db, hint["previousBlueprintId"], hint["targetLayer"])
+            # 초기화 이후 오래된 ORM 행을 참조하지 않도록 값만 복사한다.
+            reusable = {i: (layer.image_path, layer.input_hash) for i, layer in reusable.items()}
+            bp = blueprint_crud.create(
+                db,
+                sess.id,
+                draft.id,
+                blueprint_crud.next_no(db, sess.id),
+                hint["targetLayer"],
+                hint["editText"],
+                hint["inputHash"],
+            )
+            bp_id, session_id, draft_rel = bp.id, sess.id, draft.image_path
+            job_service.on_failure(db, lambda: remove_blueprint_storage(session_id, bp_id))
+            job_crud.set_progress(db, job_id, 15)
+        target = hint.get("targetLayer")
+        edit_text = hint.get("editText", "")
+        roles = prompt.roles_for(hint["layerCount"])
+        draft_path = str(pipeline.storage_path(draft_rel))
+        style = prompt.style_prompt(hint["artStyle"] or "")
+        layer_rels: list[str] = []
+
+        for index, role in enumerate(roles):
+            with job_service.step(db, job_id):
+                pass
+            reused = reusable.get(index)
+            rel = f"{session_id}/blueprints/{bp_id}/L{index}.png"
+            if reused is None:
+                note = edit_text if (target is None or target == index) else ""
+                png = openai_client.split_layer(
+                    draft_path=draft_path,
+                    layer_index=index,
+                    layer_count=hint["layerCount"],
+                    role=role,
+                    style_prompt=style,
+                    edit_note=note,
+                )
+                digest = prompt.layer_hash(hint["draftId"], index, role, note)
+            with job_service.step(db, job_id):
+                if reused is not None:
+                    source_rel, digest = reused
+                    dest = pipeline.storage_path(rel)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(pipeline.storage_path(source_rel), dest)
+                else:
+                    pipeline.save_png(png, rel)
+                layer_rels.append(rel)
+                measured = pipeline.measure_layer(rel, session_id, bp_id, index, role=role)
+                if not measured:
+                    raise LayoutError(f"{index + 1}번 레이어에 오릴 수 있는 조각이 없습니다.")
+                blueprint_crud.add_layer(
+                    db,
+                    bp_id,
+                    index=index,
+                    role=role,
+                    image_path=rel,
+                    input_hash=digest,
+                    width_mm=max((m["widthMm"] for m in measured), default=0.0),
+                    height_mm=max((m["heightMm"] for m in measured), default=0.0),
+                    pieces_json=pipeline.dumps(measured),
+                )
+                job_crud.set_progress(db, job_id, 15 + int(40 * (index + 1) / len(roles)))
+
+        with job_service.step(db, job_id):
+            job_crud.set_progress(db, job_id, 70)
+        with job_service.step(db, job_id):
+            job_crud.set_progress(db, job_id, 80)
+            pieces, _images = pipeline.pieces_from_layers(pipeline.layer_dicts(db, bp_id))
+            sheet_plan = plan(pieces)
+            sheet_plan.require_complete()
+            job_crud.set_progress(db, job_id, 90)
+            preview_rel = pipeline.compose_preview(
+                layer_rels, f"{session_id}/blueprints/{bp_id}/preview.png"
+            )
+            bp = blueprint_crud.get(db, bp_id)
+            blueprint_crud.finish(
+                db,
+                bp,
+                preview_path=preview_rel,
+                sheet_count=sheet_plan.sheets,
+                spec_json=pipeline.dumps(
+                    {
+                        "supports": len(sheet_plan.supports),
+                        "supportScale": sheet_plan.support_scale,
+                        "pieceCount": len(pieces),
+                    }
+                ),
+            )
+            job_crud.set_succeeded(db, job_id, _result(db, bp).model_dump(by_alias=True))

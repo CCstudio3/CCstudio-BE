@@ -1,0 +1,48 @@
+# 화면에 뿌리는 고정 데이터. 코드 수정 없이 여기만 고치면 된다.
+# 프로그램 카드에 표시할 가격. 결제 처리는 하지 않는다.
+
+programs:
+  - key: paper-diorama
+    title: 종이 디오라마
+    price: 22000
+    available: true
+  - key: paper-doll
+    title: 종이 인형
+    price: 30000
+    available: false
+  - key: my-song
+    title: 나만의 노래
+    price: 18000
+    available: false
+  - key: my-video
+    title: 나만의 영상
+    price: 26000
+    available: false
+
+art_styles:
+  - key: ghibli
+    title: 지브리풍
+    thumb_url: /static/styles/ghibli.svg
+  - key: disney
+    title: 디즈니풍
+    thumb_url: /static/styles/disney.svg
+  - key: realistic
+    title: 실사풍
+    thumb_url: /static/styles/realistic.svg
+
+layer_counts: [3, 4, 5]
+
+notices:
+  - key: intro
+    title: 시작하기 전에 확인해주세요
+    body: |
+      · 직원이 작업을 초기화하면 사진과 생성물이 즉시 삭제됩니다.
+      · 초기화하지 않은 사진은 이용 시간이 끝난 뒤 24시간 보관 후 자동으로 지워집니다.
+      · 시안·설계도·PDF는 7일간 보관한 뒤 지워집니다.
+      · 임시 최종본은 3번, 최종 설계도는 3번까지 만들 수 있습니다.
+  - key: beforeBlueprint
+    title: 최종 설계도를 만들기 전에
+    body: |
+      · 선택하신 시안을 기준으로 설계도를 만듭니다.
+      · 설계도 단계로 넘어가도 남은 시안 기회는 그대로 유지됩니다.
+      · 설계도를 확정하면 앞 단계로 되돌릴 수 없습니다.

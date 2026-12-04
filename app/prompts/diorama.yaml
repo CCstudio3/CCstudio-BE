@@ -1,0 +1,30 @@
+# 고정 시스템 지시문과 그림체 상수. 코드 수정 없이 문구만 고치기 위해 YAML로 뺀다.
+system: |
+  You are generating artwork for a layered paper diorama (shadow box).
+  The final piece is assembled from 3 to 5 flat paper layers standing
+  upright on a base plate, viewed from the front at eye level.
+
+  Hard constraints:
+  - Front-facing, orthographic-like composition. No extreme perspective.
+  - Clear foreground / midground / background separation with visible
+    gaps between elements, so each layer can be cut as a separate sheet.
+  - Every element must sit on the ground plane; nothing floating.
+  - Solid, cuttable silhouettes. No thin strands, no fine mist, no
+    semi-transparent edges, no drop shadows.
+  - Flat-ish lighting. Avoid gradients that cross layer boundaries.
+  - Keep the scene within a 4:3 landscape composition. Preserve natural proportions.
+
+# 처음부터 영문 상수로 둔다. 번역 호출 0회.
+# 특정 스튜디오나 작가 이름은 쓰지 않는다. 모델이 거절하기도 하고, 공모전에
+# 남의 IP를 흉내냈다는 말을 들을 이유가 없다. 화면에 보이는 한국어 이름은
+# catalog.yaml이 들고 있고, 여기는 그림의 성질만 적는다.
+art_styles:
+  ghibli: >
+    Hand-painted storybook style. Soft watercolour skies, lush rounded foliage,
+    warm natural light, gentle outlines, muted earthy palette. Cosy and nostalgic.
+  disney: >
+    Bright modern cartoon style. Bold clean outlines, saturated cheerful colours,
+    simple rounded shapes, expressive friendly faces, flat even lighting.
+  realistic: >
+    Semi-realistic illustration. Accurate proportions and natural colours with
+    simplified detail and crisp readable edges, lit evenly from the front.

@@ -1,0 +1,205 @@
+"""OpenAI 호출. 재시도와 UpstreamFailed 변환은 여기서만 한다.
+
+호출 지점은 세 군데뿐이다(번역은 translate.py가 이 모듈의 complete를 쓴다).
+
+| 함수             | 종류   | 언제              | 횟수          |
+|------------------|--------|-------------------|---------------|
+| `generate_draft` | 이미지 | 시안 생성         | 1             |
+| `split_layer`    | 이미지 | 시안 → 레이어 1장 | 레이어 수만큼 |
+| `complete`       | 텍스트 | 번역              | 캐시 미스일 때 |
+
+모델명은 코드에 박지 않고 .env로 뺀다. 가격표도 모델 목록도 수시로 바뀐다.
+config의 기본값은 2026년 12월 기준이고, 구현 시점에 단가를 확인해 1인당 재료비를
+계산해 두는 것을 권한다.
+"""
+
+import base64
+import logging
+import time
+from pathlib import Path
+
+from openai import APIConnectionError, APIStatusError
+
+from app.core.config import settings
+from app.core.errors import UpstreamFailed
+from app.papercraft.constants import BASE_PLATE
+
+log = logging.getLogger(__name__)
+
+RETRIES = 2
+BACKOFF_SECONDS = 1.5
+
+# 시안 캔버스. 명세의 21:14.8(A5 가로)에 가장 가까우면서 16의 배수인 값.
+DRAFT_SIZE = "1536x1024"
+
+
+def _client():
+    if not settings.openai_api_key:
+        raise UpstreamFailed("OPENAI_API_KEY가 설정되지 않았습니다.")
+    from openai import OpenAI
+
+    return OpenAI(api_key=settings.openai_api_key, max_retries=0, timeout=180.0)
+
+
+def _transient(exc: Exception) -> bool:
+    if isinstance(exc, APIConnectionError):
+        return True
+    return (
+        isinstance(exc, APIStatusError)
+        and getattr(exc, "code", None) != "insufficient_quota"
+        and (exc.status_code in {408, 409, 429} or exc.status_code >= 500)
+    )
+
+
+def _retry(what: str, fn):
+    """같은 호출을 최대 3번. 실패하면 UpstreamFailed로 바꿔 던진다.
+
+    여기서 바꿔야 서비스 계층이 기회를 되돌리고 프론트가 '기회는 차감되지
+    않았어요'를 띄울 수 있다.
+    """
+    last: Exception | None = None
+    for attempt in range(RETRIES + 1):
+        try:
+            return fn()
+        except (APIConnectionError, APIStatusError) as exc:
+            last = exc
+            log.warning("%s failed (attempt %s/%s): %s", what, attempt + 1, RETRIES + 1, exc)
+            if not _transient(exc):
+                break
+            if attempt < RETRIES:
+                time.sleep(BACKOFF_SECONDS * (attempt + 1))
+    raise UpstreamFailed(f"{what} 실패") from last
+
+
+def _first_image(response) -> bytes:
+    data = getattr(response, "data", None)
+    if not data:
+        raise UpstreamFailed("이미지 응답이 비어 있습니다.")
+    return base64.b64decode(data[0].b64_json)
+
+
+def generate_draft(prompt: str, reference_path: str | None = None) -> bytes:
+    """시안 1장. 손님이 화면 2에서 보고 고르는 그림이다.
+
+    레퍼런스 사진이 있으면 edit으로, 없으면 generate로 간다. 프롬프트에는
+    레이어 수가 이미 들어 있어서 '정확히 N개의 평면으로 분해되는 장면'을 요구한다.
+    여기서 분리가 잘 되게 그려놔야 split_layer가 편해진다.
+    """
+    client = _client()
+
+    def call():
+        if reference_path:
+            if not Path(reference_path).is_file():
+                raise UpstreamFailed("참고 사진이 삭제되었습니다. 다시 올려주세요.")
+            with open(reference_path, "rb") as f:
+                return client.images.edit(
+                    model=settings.openai_image_model,
+                    image=f,
+                    prompt=prompt,
+                    size=DRAFT_SIZE,
+                    output_format="png",
+                    quality=settings.openai_draft_quality,
+                )
+        return client.images.generate(
+            model=settings.openai_image_model,
+            prompt=prompt,
+            size=DRAFT_SIZE,
+            output_format="png",
+            quality=settings.openai_draft_quality,
+        )
+
+    return _first_image(_retry("시안 생성", call))
+
+
+def split_layer(
+    draft_path: str,
+    layer_index: int,
+    layer_count: int,
+    role: str,
+    style_prompt: str,
+    edit_note: str = "",
+) -> bytes:
+    """시안 1장에서 레이어 한 장을 뽑는다. 투명 배경 RGBA PNG.
+
+    레이어 수만큼 따로 호출한다. 한 번에 N장을 요구하면 품질이 무너진다.
+
+    두 가지를 알고 설계했다.
+
+    1. 레이어 간 픽셀 정합은 중요하지 않다. 어차피 각 장을 따로 오려 세우고,
+       지면 위 좌표는 papercraft가 알파 마스크에서 다시 잰다. 모델이 조금
+       흔들려도 상관없다. 중요한 건 오릴 수 있는 실루엣과 시안과 같은 그림체다.
+    2. 뒤쪽 레이어는 앞 구성품에 가려진 부분을 채워 그려야 한다. role이 back이면
+       '앞에 아무것도 없었던 것처럼 배경을 완성하라'를 프롬프트에 넣는다.
+    """
+    client = _client()
+    prompt = build_split_prompt(layer_index, layer_count, role, style_prompt, edit_note)
+
+    def call():
+        with open(draft_path, "rb") as f:
+            return client.images.edit(
+                model=settings.openai_image_model,
+                image=f,
+                prompt=prompt,
+                background="transparent",
+                size=DRAFT_SIZE,
+                output_format="png",
+                quality=settings.openai_layer_quality,
+            )
+
+    return _first_image(_retry(f"레이어 {layer_index} 분리", call))
+
+
+def build_split_prompt(
+    layer_index: int,
+    layer_count: int,
+    role: str,
+    style_prompt: str,
+    edit_note: str = "",
+) -> str:
+    """분리 프롬프트. 테스트에서 문자열만 따로 확인할 수 있게 밖으로 뺐다."""
+    where = {
+        "base": "the ground plane the whole scene stands on",
+        "mid": "the standing elements in the middle ground",
+        "back": "the backdrop behind everything else",
+    }.get(role, "the middle ground")
+
+    lines = [
+        f"From the reference image, redraw ONLY layer {layer_index + 1} of {layer_count}: {where}.",
+        "Output a transparent PNG containing just that layer's artwork.",
+        "Hard constraints:",
+        "- Keep the exact art style, palette and lighting of the reference.",
+        "- Solid, cuttable silhouettes with clean edges. No soft fades, no drop shadows,",
+        "  no semi-transparent pixels, no thin strands thinner than 3mm at print size.",
+        "- Remove every element that belongs to another layer. Leave those areas transparent.",
+        "- Do not add new objects, text, watermarks or borders.",
+    ]
+    if role == "back":
+        lines.append(
+            "- Complete the backdrop as if nothing had ever stood in front of it. "
+            "Fill in what the foreground was hiding."
+        )
+    if role == "base":
+        lines.append(
+            "- Draw a single rectangular ground panel seen from directly above, "
+            f"with a 21:9 width-to-depth ratio. It will be printed at "
+            f"{BASE_PLATE[0]:.1f} by {BASE_PLATE[1]:.1f}mm."
+        )
+    if style_prompt:
+        lines.append(f"Style reminder: {style_prompt}")
+    if edit_note:
+        lines.append(f"Requested change for this layer: {edit_note}")
+    return "\n".join(lines)
+
+
+def complete(prompt: str, max_tokens: int = 200) -> str:
+    """짧은 텍스트 한 번. 번역 전용이라 대화 이력도 시스템 지시문도 없다."""
+    client = _client()
+
+    def call():
+        return client.responses.create(
+            model=settings.openai_text_model,
+            input=prompt,
+            max_output_tokens=max_tokens,
+        )
+
+    return (getattr(_retry("번역", call), "output_text", "") or "").strip()

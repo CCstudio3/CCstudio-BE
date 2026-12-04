@@ -1,0 +1,113 @@
+"""프롬프트 조립 + inputHash.
+
+조립 순서는 고정한다: 고정 시스템 지시문 → 그림체 상수 → 번역된 꾸미기 →
+번역된 추가 요청 → 레이어 수 힌트. 순서가 흔들리면 같은 입력이 다른 해시를 내고
+중복 검사가 통째로 먹지 않는다.
+
+문구 자체는 prompts/diorama.yaml에 있다. 코드 수정 없이 고치기 위해서다.
+"""
+
+import hashlib
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
+
+
+@lru_cache
+def _prompts() -> dict[str, Any]:
+    with PROMPTS_PATH.open(encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def system_instruction() -> str:
+    return _prompts()["system"].strip()
+
+
+def style_prompt(art_style: str) -> str:
+    return (_prompts().get("art_styles") or {}).get(art_style, "").strip()
+
+
+def build_draft_prompt(
+    art_style: str,
+    decoration_en: str,
+    extra_request_en: str,
+    layer_count: int,
+) -> str:
+    """시안용. 순서 고정."""
+    parts = [system_instruction(), style_prompt(art_style)]
+    if decoration_en:
+        parts.append(f"Scene details: {decoration_en}")
+    if extra_request_en:
+        parts.append(f"Additional request: {extra_request_en}")
+    parts.append(
+        f"Compose the scene so it separates cleanly into exactly {layer_count} flat planes, "
+        f"front to back, with visible gaps between them."
+    )
+    return "\n\n".join(p for p in parts if p)
+
+
+def input_hash(**parts: object) -> str:
+    """정규화 후 SHA-256. 같은 세션에서 같은 해시면 AI를 부르지 않는다.
+
+    키를 정렬하므로 호출부가 인자 순서를 바꿔도 해시는 같다. 값은 문자열로 바꾸고
+    양끝 공백만 떼어낸다. 가운데 공백까지 건드리면 "바다 와"와 "바다와"가 같아져
+    손님이 고친 것을 서버가 안 고쳤다고 우기게 된다.
+    """
+    normalized = "|".join(f"{k}={str(v).strip()}" for k, v in sorted(parts.items()))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def draft_hash(
+    reference_asset_id: str | None,
+    art_style: str | None,
+    decoration: str,
+    extra_request: str,
+    layer_count: int,
+    include_extra_request: bool,
+) -> str:
+    """요구사항 13번. 1차/2차 구분이 해시에 들어가야 한다.
+
+    includeExtraRequest가 false면 추가 요청 문구는 해시에서 아예 빠진다. 저장은
+    되어 있지만 프롬프트에 안 들어가므로, 그 값이 바뀌었다고 중복이 깨지면 안 된다.
+    """
+    return input_hash(
+        kind="draft",
+        asset=reference_asset_id or "",
+        style=art_style or "",
+        decoration=decoration,
+        extra=extra_request if include_extra_request else "",
+        layers=layer_count,
+    )
+
+
+def blueprint_hash(
+    draft_id: str,
+    layer_count: int,
+    target_layer: int | None,
+    edit_text: str,
+    source_layers: str = "",
+) -> str:
+    return input_hash(
+        kind="blueprint",
+        draft=draft_id,
+        layers=layer_count,
+        target="all" if target_layer is None else target_layer,
+        edit=edit_text,
+        source=source_layers,
+    )
+
+
+def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> str:
+    """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
+    return input_hash(kind="layer", draft=draft_id, index=layer_index, role=role, edit=edit_text)
+
+
+def roles_for(layer_count: int) -> list[str]:
+    """base가 맨 앞, back이 맨 뒤. 가운데는 전부 mid."""
+    if layer_count < 2:
+        return ["base"]
+    return ["base"] + ["mid"] * (layer_count - 2) + ["back"]
