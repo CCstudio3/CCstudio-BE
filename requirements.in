@@ -1,0 +1,12 @@
+# 운영 의존성. 잠금 파일 갱신은 README의 uv pip compile 명령을 사용한다.
+alembic==1.20.1
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+pydantic-settings==2.16.4
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9
+openai==3.63.0
+pillow==13.0.0
+reportlab==5.1.3
+pyyaml==6.0.4

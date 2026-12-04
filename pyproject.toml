@@ -1,0 +1,16 @@
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# B008은 FastAPI의 Depends(...)를 전부 잡는다. 그게 FastAPI의 정상 용법이다.
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# 테스트의 긴 URL 한 줄을 접으면 오히려 읽기 나빠진다.
+"tests/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
