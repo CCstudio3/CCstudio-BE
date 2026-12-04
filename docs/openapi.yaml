@@ -1,0 +1,2533 @@
+openapi: 3.1.0
+info:
+  title: CCstudio API
+  version: 0.2.0
+paths:
+  /api/v1/catalog/programs:
+    get:
+      tags:
+      - catalog
+      summary: List Programs
+      description: 요구사항 1. 4개 전부 내려주되 디오라마만 available=True.
+      operationId: list_programs_api_v1_catalog_programs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ProgramItem'
+                type: array
+                title: Response List Programs Api V1 Catalog Programs Get
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/catalog/diorama/options:
+    get:
+      tags:
+      - catalog
+      summary: Diorama Options
+      description: 요구사항 8, 14. 그림체 3종 + 레이어 3·4·5.
+      operationId: diorama_options_api_v1_catalog_diorama_options_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DioramaOptions'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/catalog/notices:
+    get:
+      tags:
+      - catalog
+      summary: Notices
+      description: 요구사항 3, 15. 팝업 문구를 여기서 내려 코드 수정 없이 고친다.
+      operationId: notices_api_v1_catalog_notices_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Notice'
+                type: array
+                title: Response Notices Api V1 Catalog Notices Get
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/sessions:
+    post:
+      tags:
+      - sessions
+      summary: Create Session
+      description: 요구사항 2, 3.
+      operationId: create_session_api_v1_sessions_post
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCreateResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/sessions/{sid}:
+    get:
+      tags:
+      - sessions
+      summary: Get Session State
+      description: 요구사항 4. 화면 복원은 이 호출 하나로 끝난다.
+      operationId: get_session_state_api_v1_sessions__sid__get
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionState'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/program:
+    post:
+      tags:
+      - sessions
+      summary: Select Program
+      description: 요구사항 1. 디오라마 외 3개는 501.
+      operationId: select_program_api_v1_sessions__sid__program_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgramSelectRequest'
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/acknowledgements:
+    post:
+      tags:
+      - sessions
+      summary: Acknowledge
+      description: 요구사항 3, 15.
+      operationId: acknowledge_api_v1_sessions__sid__acknowledgements_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcknowledgementRequest'
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/assets:
+    post:
+      tags:
+      - sessions
+      summary: Upload Asset
+      description: 요구사항 7. JPG·PNG, 20MB, 장변 2048px.
+      operationId: upload_asset_api_v1_sessions__sid__assets_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_asset_api_v1_sessions__sid__assets_post'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetUploadResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/assets/{asset_id}:
+    delete:
+      tags:
+      - sessions
+      summary: Delete Asset
+      operationId: delete_asset_api_v1_sessions__sid__assets__asset_id__delete
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: asset_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Asset Id
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/input:
+    put:
+      tags:
+      - sessions
+      summary: Save Input
+      description: 요구사항 6, 8, 9, 11, 14. 프론트는 디바운스 500ms로 호출.
+      operationId: save_input_api_v1_sessions__sid__diorama_input_put
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DioramaInputSchema'
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/drafts:
+    post:
+      tags:
+      - diorama
+      summary: Create Draft
+      description: 요구사항 10, 12, 13. 같은 Idempotency-Key는 10분간 첫 응답을 돌려준다.
+      operationId: create_draft_api_v1_sessions__sid__diorama_drafts_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftCreateRequest'
+              default:
+                decoration: ''
+                extraRequest: ''
+                layerCount: 3
+                includeExtraRequest: false
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftCreateResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+    get:
+      tags:
+      - diorama
+      summary: List Drafts
+      description: 요구사항 5. 좌측 캐러셀.
+      operationId: list_drafts_api_v1_sessions__sid__diorama_drafts_get
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DraftItem'
+                title: Response List Drafts Api V1 Sessions  Sid  Diorama Drafts Get
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/drafts/{draft_id}/select:
+    post:
+      tags:
+      - diorama
+      summary: Select Draft
+      description: 요구사항 15.
+      operationId: select_draft_api_v1_sessions__sid__diorama_drafts__draft_id__select_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Draft Id
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/blueprints:
+    post:
+      tags:
+      - diorama
+      summary: Create Blueprint
+      description: 요구사항 15, 16.
+      operationId: create_blueprint_api_v1_sessions__sid__diorama_blueprints_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlueprintCreateRequest'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlueprintCreateResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+    get:
+      tags:
+      - diorama
+      summary: List Blueprints
+      operationId: list_blueprints_api_v1_sessions__sid__diorama_blueprints_get
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BlueprintResult'
+                title: Response List Blueprints Api V1 Sessions  Sid  Diorama Blueprints
+                  Get
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/blueprints/{bp_id}/confirm:
+    post:
+      tags:
+      - diorama
+      summary: Confirm Blueprint
+      description: 요구사항 17, 18. 이후 state=finalizing, 되돌리기 없음.
+      operationId: confirm_blueprint_api_v1_sessions__sid__diorama_blueprints__bp_id__confirm_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: bp_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Bp Id
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlueprintConfirmRequest'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlueprintConfirmResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/final:
+    get:
+      tags:
+      - diorama
+      summary: Get Final
+      description: 요구사항 18. savedPath로 '출력존 PC에 저장됐다'를 안내한다.
+      operationId: get_final_api_v1_sessions__sid__diorama_final_get
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinalMeta'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/sessions/{sid}/diorama/final/download:
+    get:
+      tags:
+      - diorama
+      summary: Download Final
+      description: 'application/pdf, attachment. 파일명에 세션 ID와 날짜가 들어 있어
+
+        출력존 직원이 어느 손님 것인지 바로 구분한다.'
+      operationId: download_final_api_v1_sessions__sid__diorama_final_download_get
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/jobs/{job_id}:
+    get:
+      tags:
+      - jobs
+      summary: Get Job
+      description: 요구사항 10, 16, 18. progress 0~100과 queuePosition('앞에 N명').
+      operationId: get_job_api_v1_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      - name: X-Session-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Session-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobStatus'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/admin/auth:
+    post:
+      tags:
+      - admin
+      summary: Authenticate
+      description: 10분짜리 토큰. 실패 5회면 해당 IP 10분 잠금.
+      operationId: authenticate_api_v1_admin_auth_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminAuthRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAuthResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/admin/sessions/{sid}/grants:
+    post:
+      tags:
+      - admin
+      summary: Grant Quota
+      description: 내용은 유지한 채 limit만 올린다.
+      operationId: grant_quota_api_v1_admin_sessions__sid__grants_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/GrantRequest'
+              - type: array
+                items:
+                  $ref: '#/components/schemas/GrantRequest'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/admin/sessions/{sid}/reset:
+    post:
+      tags:
+      - admin
+      summary: Reset Session
+      description: 전체 초기화. 사진도 이 시점에 즉시 삭제한다.
+      operationId: reset_session_api_v1_admin_sessions__sid__reset_post
+      parameters:
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sid
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /api/v1/files/{key}:
+    get:
+      tags:
+      - files
+      summary: Get File
+      operationId: get_file_api_v1_files__key__get
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Key
+      - name: exp
+        in: query
+        required: true
+        schema:
+          type: integer
+          title: Exp
+      - name: sig
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Sig
+      responses:
+        '200':
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health Health Get
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    Acknowledged:
+      properties:
+        intro:
+          type: boolean
+          title: Intro
+          default: false
+        beforeBlueprint:
+          type: boolean
+          title: Beforeblueprint
+          default: false
+      type: object
+      title: Acknowledged
+    AcknowledgementRequest:
+      properties:
+        key:
+          type: string
+          title: Key
+      type: object
+      required:
+      - key
+      title: AcknowledgementRequest
+    AdminAuthRequest:
+      properties:
+        password:
+          type: string
+          title: Password
+      type: object
+      required:
+      - password
+      title: AdminAuthRequest
+    AdminAuthResponse:
+      properties:
+        adminToken:
+          type: string
+          title: Admintoken
+        expiresIn:
+          type: integer
+          title: Expiresin
+      type: object
+      required:
+      - adminToken
+      - expiresIn
+      title: AdminAuthResponse
+    ArtStyleItem:
+      properties:
+        key:
+          type: string
+          title: Key
+        title:
+          type: string
+          title: Title
+        thumbUrl:
+          type: string
+          title: Thumburl
+      type: object
+      required:
+      - key
+      - title
+      - thumbUrl
+      title: ArtStyleItem
+    AssetUploadResponse:
+      properties:
+        assetId:
+          type: string
+          title: Assetid
+        signedUrl:
+          type: string
+          title: Signedurl
+        width:
+          type: integer
+          title: Width
+        height:
+          type: integer
+          title: Height
+      type: object
+      required:
+      - assetId
+      - signedUrl
+      - width
+      - height
+      title: AssetUploadResponse
+    BlueprintConfirmRequest:
+      properties:
+        confirmed:
+          type: boolean
+          title: Confirmed
+      type: object
+      required:
+      - confirmed
+      title: BlueprintConfirmRequest
+    BlueprintConfirmResponse:
+      properties:
+        jobId:
+          type: string
+          title: Jobid
+        blueprintId:
+          type: string
+          title: Blueprintid
+      type: object
+      required:
+      - jobId
+      - blueprintId
+      title: BlueprintConfirmResponse
+    BlueprintCreateRequest:
+      properties:
+        targetLayer:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Targetlayer
+        layerEditText:
+          type: string
+          maxLength: 300
+          title: Layeredittext
+          default: ''
+        acknowledged:
+          type: boolean
+          title: Acknowledged
+          default: false
+      type: object
+      title: BlueprintCreateRequest
+    BlueprintCreateResponse:
+      properties:
+        jobId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Jobid
+        blueprintNo:
+          type: integer
+          title: Blueprintno
+        reused:
+          type: boolean
+          title: Reused
+          default: false
+        quota:
+          $ref: '#/components/schemas/Quota'
+      type: object
+      required:
+      - jobId
+      - blueprintNo
+      - quota
+      title: BlueprintCreateResponse
+    BlueprintItem:
+      properties:
+        blueprintId:
+          type: string
+          title: Blueprintid
+        'no':
+          type: integer
+          title: 'No'
+        previewUrl:
+          type: string
+          title: Previewurl
+        sheetCount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sheetcount
+      type: object
+      required:
+      - blueprintId
+      - 'no'
+      - previewUrl
+      title: BlueprintItem
+    BlueprintResult:
+      properties:
+        blueprintId:
+          type: string
+          title: Blueprintid
+        'no':
+          type: integer
+          title: 'No'
+        layerCount:
+          type: integer
+          title: Layercount
+        previewUrl:
+          type: string
+          title: Previewurl
+        layers:
+          items:
+            $ref: '#/components/schemas/LayerSpec'
+          type: array
+          title: Layers
+        supports:
+          type: integer
+          title: Supports
+        sheetCount:
+          type: integer
+          title: Sheetcount
+      type: object
+      required:
+      - blueprintId
+      - 'no'
+      - layerCount
+      - previewUrl
+      - layers
+      - supports
+      - sheetCount
+      title: BlueprintResult
+    Body_upload_asset_api_v1_sessions__sid__assets_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+      type: object
+      required:
+      - file
+      title: Body_upload_asset_api_v1_sessions__sid__assets_post
+    DioramaInputSchema:
+      properties:
+        referenceAssetId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Referenceassetid
+        artStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Artstyle
+        decoration:
+          type: string
+          maxLength: 300
+          title: Decoration
+          default: ''
+        extraRequest:
+          type: string
+          maxLength: 300
+          title: Extrarequest
+          default: ''
+        layerCount:
+          type: integer
+          enum:
+          - 3
+          - 4
+          - 5
+          title: Layercount
+          default: 3
+      type: object
+      title: DioramaInputSchema
+    DioramaOptions:
+      properties:
+        artStyles:
+          items:
+            $ref: '#/components/schemas/ArtStyleItem'
+          type: array
+          title: Artstyles
+        layerCounts:
+          items:
+            type: integer
+          type: array
+          title: Layercounts
+      type: object
+      required:
+      - artStyles
+      - layerCounts
+      title: DioramaOptions
+    DraftCreateRequest:
+      properties:
+        referenceAssetId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Referenceassetid
+        artStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Artstyle
+        decoration:
+          type: string
+          maxLength: 300
+          title: Decoration
+          default: ''
+        extraRequest:
+          type: string
+          maxLength: 300
+          title: Extrarequest
+          default: ''
+        layerCount:
+          type: integer
+          enum:
+          - 3
+          - 4
+          - 5
+          title: Layercount
+          default: 3
+        includeExtraRequest:
+          type: boolean
+          title: Includeextrarequest
+          default: false
+      type: object
+      title: DraftCreateRequest
+    DraftCreateResponse:
+      properties:
+        jobId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Jobid
+        draftNo:
+          type: integer
+          title: Draftno
+        reused:
+          type: boolean
+          title: Reused
+          default: false
+        quota:
+          $ref: '#/components/schemas/Quota'
+        draft:
+          anyOf:
+          - $ref: '#/components/schemas/DraftItem'
+          - type: 'null'
+      type: object
+      required:
+      - jobId
+      - draftNo
+      - quota
+      title: DraftCreateResponse
+    DraftItem:
+      properties:
+        draftId:
+          type: string
+          title: Draftid
+        'no':
+          type: integer
+          title: 'No'
+        signedUrl:
+          type: string
+          title: Signedurl
+        thumbUrl:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumburl
+        selected:
+          type: boolean
+          title: Selected
+          default: false
+      type: object
+      required:
+      - draftId
+      - 'no'
+      - signedUrl
+      title: DraftItem
+    ErrorBody:
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          title: Message
+        detail:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - code
+      - message
+      title: ErrorBody
+    ErrorCode:
+      type: string
+      enum:
+      - SESSION_NOT_FOUND
+      - PROGRAM_NOT_AVAILABLE
+      - QUOTA_EXCEEDED
+      - JOB_IN_PROGRESS
+      - INVALID_INPUT
+      - CONTENT_REJECTED
+      - SESSION_LOCKED
+      - ADMIN_UNAUTHORIZED
+      - UPSTREAM_FAILED
+      - LAYOUT_FAILED
+      - JOB_CANCELLED
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      title: ErrorCode
+      description: 3.10에서도 돌도록 StrEnum 대신 str 혼합. 프론트 타입의 원본이다.
+    ErrorResponse:
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+      type: object
+      required:
+      - error
+      title: ErrorResponse
+    FinalMeta:
+      properties:
+        ready:
+          type: boolean
+          title: Ready
+        fileName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Filename
+        sheetCount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sheetcount
+        sizeBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sizebytes
+        savedPath:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Savedpath
+        downloadUrl:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Downloadurl
+      type: object
+      required:
+      - ready
+      title: FinalMeta
+    GrantRequest:
+      properties:
+        kind:
+          type: string
+          title: Kind
+        amount:
+          type: integer
+          title: Amount
+          default: 1
+      type: object
+      required:
+      - kind
+      title: GrantRequest
+    GrantResponse:
+      properties:
+        quotas:
+          $ref: '#/components/schemas/Quotas'
+      type: object
+      required:
+      - quotas
+      title: GrantResponse
+    JobError:
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - code
+      - message
+      title: JobError
+    JobStatus:
+      properties:
+        jobId:
+          type: string
+          title: Jobid
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - succeeded
+          - failed
+          - cancelled
+          title: Status
+        progress:
+          type: integer
+          title: Progress
+          default: 0
+        queuePosition:
+          type: integer
+          title: Queueposition
+          default: 0
+        result:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/JobError'
+          - type: 'null'
+      type: object
+      required:
+      - jobId
+      - status
+      title: JobStatus
+    LayerSpec:
+      properties:
+        index:
+          type: integer
+          title: Index
+        role:
+          type: string
+          title: Role
+        widthMm:
+          type: number
+          title: Widthmm
+        heightMm:
+          type: number
+          title: Heightmm
+        imageUrl:
+          type: string
+          title: Imageurl
+        needsSupport:
+          type: boolean
+          title: Needssupport
+          default: false
+      type: object
+      required:
+      - index
+      - role
+      - widthMm
+      - heightMm
+      - imageUrl
+      title: LayerSpec
+    Notice:
+      properties:
+        key:
+          type: string
+          title: Key
+        title:
+          type: string
+          title: Title
+        body:
+          type: string
+          title: Body
+      type: object
+      required:
+      - key
+      - title
+      - body
+      title: Notice
+    ProgramItem:
+      properties:
+        key:
+          type: string
+          title: Key
+        title:
+          type: string
+          title: Title
+        price:
+          type: integer
+          title: Price
+        available:
+          type: boolean
+          title: Available
+      type: object
+      required:
+      - key
+      - title
+      - price
+      - available
+      title: ProgramItem
+    ProgramSelectRequest:
+      properties:
+        program:
+          type: string
+          title: Program
+      type: object
+      required:
+      - program
+      title: ProgramSelectRequest
+    Quota:
+      properties:
+        used:
+          type: integer
+          title: Used
+        limit:
+          type: integer
+          title: Limit
+      type: object
+      required:
+      - used
+      - limit
+      title: Quota
+    Quotas:
+      properties:
+        draft:
+          $ref: '#/components/schemas/Quota'
+        blueprint:
+          $ref: '#/components/schemas/Quota'
+      type: object
+      required:
+      - draft
+      - blueprint
+      title: Quotas
+    ResetResponse:
+      properties:
+        sessionId:
+          type: string
+          title: Sessionid
+      type: object
+      required:
+      - sessionId
+      title: ResetResponse
+    SessionCreateResponse:
+      properties:
+        sessionId:
+          type: string
+          title: Sessionid
+        expiresAt:
+          type: string
+          format: date-time
+          title: Expiresat
+        quotas:
+          $ref: '#/components/schemas/Quotas'
+        acknowledged:
+          $ref: '#/components/schemas/Acknowledged'
+      type: object
+      required:
+      - sessionId
+      - expiresAt
+      - quotas
+      - acknowledged
+      title: SessionCreateResponse
+    SessionState:
+      properties:
+        sessionId:
+          type: string
+          title: Sessionid
+        program:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Program
+        state:
+          type: string
+          enum:
+          - created
+          - drafting
+          - blueprinting
+          - finalizing
+          - done
+          title: State
+        quotas:
+          $ref: '#/components/schemas/Quotas'
+        acknowledged:
+          $ref: '#/components/schemas/Acknowledged'
+        input:
+          $ref: '#/components/schemas/DioramaInputSchema'
+        drafts:
+          items:
+            $ref: '#/components/schemas/DraftItem'
+          type: array
+          title: Drafts
+        blueprints:
+          items:
+            $ref: '#/components/schemas/BlueprintItem'
+          type: array
+          title: Blueprints
+        activeJobId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activejobid
+      type: object
+      required:
+      - sessionId
+      - program
+      - state
+      - quotas
+      - acknowledged
+      - input
+      - drafts
+      - blueprints
+      - activeJobId
+      title: SessionState
