@@ -1,0 +1,27 @@
+"""고정 치수. 프롬프트로 부탁하지 않고 코드 상수로 박는다. 단위는 전부 mm.
+
+A4 한 장에 가로형 레이어 두 개와 각각의 20mm 접착 탭이 들어가도록 축소한다.
+장면 캔버스는 가로:세로 4:3, 밑판은 기존 21:9 비율을 유지한다.
+"""
+
+A4 = (210.0, 297.0)
+CUT_MARGIN = 5.0  # 프린터 물리여백
+PRINTABLE = (A4[0] - 2 * CUT_MARGIN, A4[1] - 2 * CUT_MARGIN)  # 200 x 287
+
+PIECE_TAB_HEIGHT = 20.0  # 구성품 접착 탭 세로. 가로는 구성품 밑변 길이 그대로
+GUTTER = 3.0  # 배치물 사이 최소 간격
+LAYER_MAX_HEIGHT = (PRINTABLE[1] - GUTTER) / 2 - PIECE_TAB_HEIGHT  # 122mm
+SCENE_WIDTH = min(PRINTABLE[0], LAYER_MAX_HEIGHT * 4 / 3)  # 약 162.67mm
+BASE_PLATE = (SCENE_WIDTH, SCENE_WIDTH * 9 / 21)
+
+SUPPORT_THRESHOLD = 60.0  # 이 높이를 넘는 구성품에만 지지대
+SUPPORT_HEIGHT_RATIO = 0.6  # 지지대 높이 = 구성품 높이 x 0.6 (명세의 3/5)
+SUPPORT_BASE_RATIO = 0.5  # 삼각형 한 장의 밑변 = 지지대 높이 x 0.5
+SUPPORT_TAB = 12.0  # 지지대 밑변 접착 탭
+SUPPORT_SHRINK = 0.9  # 3장을 넘으면 지지대를 10% 줄여 한 번 재배치
+
+TARGET_SHEETS = 3
+MAX_SHEETS = 8  # 안전장치. 여기까지 가면 뭔가 잘못된 것이다
+
+MIN_PIECE_MM = 8.0  # 이보다 작은 덩어리는 노이즈로 보고 버린다
+MM_PER_INCH = 25.4
