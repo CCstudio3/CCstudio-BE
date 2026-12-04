@@ -84,6 +84,10 @@ def alpha_bbox(mask: Mask) -> BBox | None:
 
 
 def components(mask: Mask, min_area: int = 1) -> list[BBox]:
+    return _component_data(mask, min_area)[0]
+
+
+def _component_data(mask: Mask, min_area: int = 1):
     """떨어져 있는 덩어리를 각각의 바운딩 박스로. 4-이웃 2패스 라벨링.
 
     scipy 없이 순수 파이썬으로 돈다. 512px 마스크면 눈 깜짝할 사이다.
@@ -123,6 +127,7 @@ def components(mask: Mask, min_area: int = 1) -> list[BBox]:
 
     boxes: dict[int, list[int]] = {}
     areas: dict[int, int] = {}
+    seeds: dict[int, tuple[int, int]] = {}
     for y in range(h):
         for x in range(w):
             lab = labels[y][x]
@@ -133,6 +138,7 @@ def components(mask: Mask, min_area: int = 1) -> list[BBox]:
             if box is None:
                 boxes[root] = [x, y, x, y]
                 areas[root] = 1
+                seeds[root] = (x, y)
             else:
                 box[0] = min(box[0], x)
                 box[1] = min(box[1], y)
@@ -140,13 +146,13 @@ def components(mask: Mask, min_area: int = 1) -> list[BBox]:
                 box[3] = max(box[3], y)
                 areas[root] += 1
 
-    out = [
-        BBox(x=b[0], y=b[1], width=b[2] - b[0] + 1, height=b[3] - b[1] + 1)
+    out = {
+        BBox(x=b[0], y=b[1], width=b[2] - b[0] + 1, height=b[3] - b[1] + 1): seeds[root]
         for root, b in boxes.items()
         if areas[root] >= min_area
-    ]
+    }
     # 왼쪽에서 오른쪽으로. 손님이 도면 번호를 그림과 맞추기 쉽다.
-    return sorted(out, key=lambda b: (b.x, b.y))
+    return sorted(out, key=lambda b: (b.x, b.y)), out
 
 
 def px_to_mm(value_px: float, image_width_px: int, scene_width_mm: float = SCENE_WIDTH) -> float:
@@ -167,12 +173,13 @@ def crop_pieces(
     도면에는 레이어 전체가 아니라 잘라낸 조각이 들어가야 한다. 레이어째로 앉히면
     투명한 여백까지 재단선 안에 들어와 손님이 빈 종이를 오리게 된다.
     """
-    from PIL import Image
+    from PIL import Image, ImageChops, ImageDraw
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     measured = measure_pieces(path, scene_width_mm)
+    _, seeds = _component_data(load_mask(path))
     with Image.open(path) as im:
         im = im.convert("RGBA")
         full_w, full_h = im.size
@@ -180,14 +187,35 @@ def crop_pieces(
             box = piece["bbox_px"]
             sx = full_w / piece["image_width_px"]
             sy = full_h / piece["image_height_px"]
+            left, top = int(box.x * sx), int(box.y * sy)
             crop = im.crop(
                 (
-                    int(box.x * sx),
-                    int(box.y * sy),
+                    left,
+                    top,
                     min(full_w, int(box.right * sx) + 1),
                     min(full_h, int(box.bottom * sy) + 1),
                 )
             )
+            # A bounding box can enclose a different object (e.g. a pot between arms).
+            # Keep only this connected component, without copying the other object twice.
+            alpha = crop.getchannel("A")
+            binary = alpha.point(lambda a: 255 if a >= ALPHA_THRESHOLD else 0)
+            seed_x, seed_y = seeds[box]
+            cx = min(crop.width - 1, int((seed_x + 0.5) * sx) - left)
+            cy = min(crop.height - 1, int((seed_y + 0.5) * sy) - top)
+            radius = max(2, int(max(sx, sy)) + 1)
+            candidates = [
+                (x, y)
+                for y in range(max(0, cy - radius), min(crop.height, cy + radius + 1))
+                for x in range(max(0, cx - radius), min(crop.width, cx + radius + 1))
+                if binary.getpixel((x, y)) == 255
+            ]
+            if not candidates:
+                raise ValueError("구성품의 연결 영역을 찾을 수 없습니다.")
+            seed = min(candidates, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+            ImageDraw.floodfill(binary, seed, 128)
+            selected = binary.point(lambda a: 255 if a == 128 else 0)
+            crop.putalpha(ImageChops.multiply(alpha, selected))
             dest = out / f"{prefix}_{i:02d}.png"
             crop.save(dest)
             piece["crop_path"] = str(dest)
