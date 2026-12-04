@@ -48,6 +48,7 @@ from app.schemas.diorama import (
 )
 from app.schemas.session import Quota
 from app.services import job_service, moderation, pipeline, prompt
+from app.services.scene_plan import ScenePlan
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
             if (
                 candidate.draft_id == selected.id
                 and candidate.preview_path
+                and pipeline.loads(candidate.spec_json).get("scenePlan")
                 and [layer.index for layer in layers] == list(range(row.layer_count))
                 and [layer.role for layer in layers] == roles
                 and all(pipeline.storage_path(layer.image_path).is_file() for layer in layers)
@@ -156,6 +158,7 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
             "previousBlueprintId": previous.id if previous else None,
             "layerCount": row.layer_count,
             "artStyle": row.art_style,
+            "orientation": selected.orientation,
         },
     )
     return BlueprintCreateResponse(
@@ -173,7 +176,8 @@ def _result(db: DbSession, bp) -> BlueprintResult:
         blueprint_id=bp.id,
         no=bp.no,
         layer_count=len(layers),
-        preview_url=sign_url(bp.preview_path) if bp.preview_path else "",
+        preview_url=sign_url(pipeline.blueprint_preview_path(db, bp)) if bp.preview_path else "",
+        draft_id=bp.draft_id,
         layers=[
             LayerSpec(
                 index=layer.index,
@@ -222,6 +226,8 @@ def run_blueprint_job(job_id: str) -> None:
             reusable = reuse_layers(db, hint["previousBlueprintId"], hint["targetLayer"])
             # 초기화 이후 오래된 ORM 행을 참조하지 않도록 값만 복사한다.
             reusable = {i: (layer.image_path, layer.input_hash) for i, layer in reusable.items()}
+            previous = blueprint_crud.get(db, hint["previousBlueprintId"]) if reusable else None
+            saved_plan = pipeline.loads(previous.spec_json).get("scenePlan") if previous else None
             bp = blueprint_crud.create(
                 db,
                 sess.id,
@@ -239,7 +245,15 @@ def run_blueprint_job(job_id: str) -> None:
         roles = prompt.roles_for(hint["layerCount"])
         draft_path = str(pipeline.storage_path(draft_rel))
         style = prompt.style_prompt(hint["artStyle"] or "")
-        layer_rels: list[str] = []
+        orientation = hint.get("orientation", "landscape")
+        if saved_plan:
+            scene = ScenePlan.model_validate(saved_plan).validate_layers(len(roles))
+        else:
+            scene = openai_client.plan_scene(draft_path, len(roles))
+        with job_service.step(db, job_id):
+            blueprint_crud.get(db, bp_id).spec_json = pipeline.dumps(
+                {"scenePlan": scene.model_dump()}
+            )
 
         layer_warnings: dict[str, list[str]] = {}
 
@@ -259,6 +273,8 @@ def run_blueprint_job(job_id: str) -> None:
                     role=role,
                     style_prompt=style,
                     edit_note=note,
+                    allocation=scene.instructions(index, role),
+                    orientation=orientation,
                 )
                 digest = prompt.layer_hash(hint["draftId"], index, role, note)
 
@@ -275,10 +291,24 @@ def run_blueprint_job(job_id: str) -> None:
                         shutil.copyfile(pipeline.storage_path(source_rel), dest)
                     else:
                         pipeline.save_png(png, rel)
-                    measured = pipeline.measure_layer(rel, session_id, bp_id, index, role=role)
+                    measured = pipeline.measure_layer(
+                        rel, session_id, bp_id, index, role=role, orientation=orientation
+                    )
                     # 밑판은 measure가 치수를 21:9로 강제하므로 원본 그림을 따로 본다.
-                    shape = validate.inspect(str(pipeline.storage_path(rel)))
-                    problems = validate.check_layer(role, measured, shape)
+                    shape = validate.inspect(
+                        str(pipeline.storage_path(rel)), orientation=orientation
+                    )
+                    problems = validate.check_layer(role, measured, shape, orientation=orientation)
+                    if role == "mid" and len(measured) != len(scene.assigned(index)):
+                        expected = len(scene.assigned(index))
+                        problems.append(
+                            validate.Problem(
+                                "OBJECT_COUNT",
+                                f"Expected exactly {expected} distinct connected cut-outs, "
+                                f"but found {len(measured)}. Include ALL assigned objects. "
+                                "Keep each person whole and separate people from other objects.",
+                            )
+                        )
 
                 must_fix = validate.blocking(problems)
                 last_try = attempt == VALIDATION_ATTEMPTS - 1
@@ -301,19 +331,22 @@ def run_blueprint_job(job_id: str) -> None:
                     style_prompt=style,
                     edit_note=note,
                     correction=validate.correction_text(must_fix),
+                    allocation=scene.instructions(index, role),
+                    orientation=orientation,
                 )
 
             if not measured:
                 raise LayoutError(f"{index + 1}번 레이어에 오릴 수 있는 조각이 없습니다.")
             if role == "back" and validate.blocking(problems):
                 raise LayoutError(f"맨 뒤 배경 판을 다시 생성해주세요: {validate.codes(problems)}")
+            if any(p.code == "OBJECT_COUNT" for p in problems):
+                raise LayoutError(f"{index + 1}번 레이어의 구성품이 누락되거나 분리됐습니다.")
             if problems:
                 # 두 번째도 어긋났다. 실패시키지는 않는다. 손님은 그림을 받아야 하고,
                 # 어긋난 레이어는 화면 3에서 지목해 다시 뽑을 수 있다.
                 layer_warnings[str(index)] = validate.codes(problems)
                 log.warning("레이어 %s(%s) 규격 경고: %s", index, role, validate.codes(problems))
 
-            layer_rels.append(rel)
             with job_service.step(db, job_id):
                 blueprint_crud.add_layer(
                     db,
@@ -336,9 +369,10 @@ def run_blueprint_job(job_id: str) -> None:
             sheet_plan = plan(pieces)
             sheet_plan.require_complete()
             job_crud.set_progress(db, job_id, 90)
-            preview_rel = pipeline.compose_preview(
-                layer_rels, f"{session_id}/blueprints/{bp_id}/preview.png"
-            )
+            preview_rel = f"{session_id}/blueprints/{bp_id}/preview.png"
+            preview_path = pipeline.storage_path(preview_rel)
+            preview_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(draft_path, preview_path)
             bp = blueprint_crud.get(db, bp_id)
             blueprint_crud.finish(
                 db,
@@ -351,6 +385,7 @@ def run_blueprint_job(job_id: str) -> None:
                         "supportScale": sheet_plan.support_scale,
                         "pieceCount": len(pieces),
                         "layerWarnings": layer_warnings,
+                        "scenePlan": scene.model_dump(),
                     }
                 ),
             )

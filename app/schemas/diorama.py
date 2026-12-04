@@ -35,6 +35,7 @@ class LayerSpec(CamelModel):
 
 class BlueprintResult(CamelModel):
     blueprint_id: str
+    draft_id: str
     no: int
     layer_count: int
     preview_url: str

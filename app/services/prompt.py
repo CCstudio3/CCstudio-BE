@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, SCENE_WIDTH
+from app.papercraft.constants import scene_dimensions
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
 
@@ -29,7 +29,7 @@ def system_instruction() -> str:
     return _prompts()["system"].strip()
 
 
-def craft_brief() -> str:
+def craft_brief(orientation: str = "landscape") -> str:
     """종이 디오라마가 무엇이고 어떻게 조립되는지.
 
     시안 생성과 레이어 분리 양쪽에 똑같이 들어간다. 모델은 호출마다 기억이 없어서,
@@ -37,10 +37,11 @@ def craft_brief() -> str:
     실루엣을 만든다.
     """
     brief = _prompts().get("craft", "").strip()
+    width, height, base = scene_dimensions(orientation)
     return brief + (
-        f"\n\nPrinted artwork envelope: at most {SCENE_WIDTH:.1f}mm wide by "
-        f"{LAYER_MAX_HEIGHT:.1f}mm tall before the glue tab. "
-        f"The horizontal base is {BASE_PLATE[0]:.1f} by {BASE_PLATE[1]:.1f}mm (21:9)."
+        f"\n\nPrinted artwork envelope: at most {width:.1f}mm wide by "
+        f"{height:.1f}mm tall before the glue tab. "
+        f"The horizontal base is {base[0]:.1f} by {base[1]:.1f}mm (21:9)."
     )
 
 
@@ -53,16 +54,28 @@ def build_draft_prompt(
     decoration_en: str,
     extra_request_en: str,
     layer_count: int,
+    orientation: str = "landscape",
 ) -> str:
     """시안용. 순서 고정."""
-    parts = [system_instruction(), craft_brief(), style_prompt(art_style)]
+    parts = [system_instruction(), craft_brief(orientation), style_prompt(art_style)]
+    ratio = "3:4 portrait" if orientation == "portrait" else "4:3 landscape"
+    parts.append(f"Use a {ratio} composition. Do not rotate the reference photograph.")
+    parts.append(
+        "Preserve every person and every distinct reference object and requested scene object. "
+        "Keep each person's head, torso, arms, clothing and legs together as ONE complete "
+        "standing cut-out. Do not remove a person or prop to simplify the layer count. "
+        "A layer is a depth group and can contain MULTIPLE independent cut-out pieces. "
+        "Keep people separate from other people and from nearby props."
+    )
     if decoration_en:
         parts.append(f"Scene details: {decoration_en}")
     if extra_request_en:
         parts.append(f"Additional request: {extra_request_en}")
     parts.append(
-        f"Compose the scene so it separates cleanly into exactly {layer_count} flat planes, "
-        f"front to back, with visible gaps between them."
+        f"Plan exactly {layer_count} physical layers: one horizontal ground base, "
+        f"{layer_count - 2} groups of upright middle-ground objects, and one vertical "
+        "distant backdrop. Make the ground/backdrop boundary clear. "
+        "Keep all scene objects even when several share a depth group."
     )
     return "\n\n".join(p for p in parts if p)
 
@@ -85,6 +98,7 @@ def draft_hash(
     extra_request: str,
     layer_count: int,
     include_extra_request: bool,
+    orientation: str = "landscape",
 ) -> str:
     """요구사항 13번. 1차/2차 구분이 해시에 들어가야 한다.
 
@@ -93,6 +107,8 @@ def draft_hash(
     """
     return input_hash(
         kind="draft",
+        policy="whole-people-v2",
+        orientation=orientation,
         asset=reference_asset_id or "",
         style=art_style or "",
         decoration=decoration,
@@ -110,7 +126,7 @@ def blueprint_hash(
 ) -> str:
     return input_hash(
         kind="blueprint",
-        backdrop_policy="background-only-v1",
+        backdrop_policy="object-plan-v2",
         draft=draft_id,
         layers=layer_count,
         target="all" if target_layer is None else target_layer,
@@ -123,7 +139,7 @@ def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> st
     """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
     return input_hash(
         kind="layer",
-        backdrop_policy="background-only-v1",
+        backdrop_policy="object-plan-v2",
         draft=draft_id,
         index=layer_index,
         role=role,

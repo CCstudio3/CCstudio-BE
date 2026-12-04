@@ -136,15 +136,15 @@ def test_queued_draft_keeps_original_input(client, fake_ai, paused, monkeypatch)
     )
     prompts = []
 
-    def record(text, reference=None):
+    def record(text, reference=None, orientation="landscape"):
         prompts.append(text)
-        return fake_ai.generate_draft(text, reference)
+        return fake_ai.generate_draft(text, reference, orientation=orientation)
 
     monkeypatch.setattr(openai_client, "generate_draft", record)
     _run(*paused[-1])
     assert "Scene details: original" in prompts[0]
     assert "changed" not in prompts[0]
-    assert "exactly 3 flat planes" in prompts[0]
+    assert "exactly 3 physical layers" in prompts[0]
 
 
 def test_queued_blueprint_keeps_selected_draft_and_layer_count(client, fake_ai, paused):

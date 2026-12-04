@@ -15,7 +15,11 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, MIN_PIECE_MM, SCENE_WIDTH
+from app.papercraft.constants import (
+    BASE_PLATE,
+    MIN_PIECE_MM,
+    scene_dimensions,
+)
 from app.papercraft.measure import components, load_mask
 
 # 밑판은 21:9. 모델이 정확히 맞출 리 없고, 바닥을 납작한 띠로 그리는 것도 흔하다.
@@ -111,10 +115,11 @@ PROBLEMS = {
 }
 
 
-def inspect(path: str) -> Shape:
+def inspect(path: str, orientation: str = "landscape") -> Shape:
     """레이어 PNG를 열어 실제로 그려진 덩어리를 센다."""
     mask = load_mask(path)
-    min_side = max(1, int(MIN_PIECE_MM * mask.width / SCENE_WIDTH))
+    width, _height, _base = scene_dimensions(orientation)
+    min_side = max(1, int(MIN_PIECE_MM * mask.width / width))
     boxes = components(mask, min_area=min_side * min_side)
     boxes = [b for b in boxes if b.width >= min_side and b.height >= min_side]
     if not boxes:
@@ -132,7 +137,9 @@ def inspect(path: str) -> Shape:
     )
 
 
-def check_layer(role: str, measured: list[dict], shape: Shape | None = None) -> list[Problem]:
+def check_layer(
+    role: str, measured: list[dict], shape: Shape | None = None, orientation: str = "landscape"
+) -> list[Problem]:
     """빈 리스트면 통과.
 
     measured는 pipeline.measure_layer의 결과(widthMm, heightMm ...),
@@ -163,9 +170,10 @@ def check_layer(role: str, measured: list[dict], shape: Shape | None = None) -> 
             if shape.span < WIDE_MIN_RATIO:
                 found.append("BACK_NARROW")
 
-    if max(m["heightMm"] for m in measured) > LAYER_MAX_HEIGHT + 0.5:
+    width, height, _base = scene_dimensions(orientation)
+    if max(m["heightMm"] for m in measured) > height + 0.5:
         found.append("TOO_TALL")
-    if max(m["widthMm"] for m in measured) > SCENE_WIDTH + 0.5:
+    if max(m["widthMm"] for m in measured) > width + 0.5:
         found.append("TOO_WIDE")
     if len(measured) > BUSY_PIECE_COUNT:
         found.append("TOO_BUSY")
@@ -190,11 +198,12 @@ def codes(problems: list[Problem]) -> list[str]:
     return [p.code for p in problems]
 
 
-def require_layers(layers: list[dict]) -> None:
+def require_layers(layers: list[dict], orientation: str = "landscape") -> None:
     """PDF 전에도 역할 누락과 잘못 저장된 인쇄 치수를 다시 확인한다."""
     from app.papercraft.layout import LayoutError
 
     ordered = sorted(layers, key=lambda layer: layer["index"])
+    _width, _height, base = scene_dimensions(orientation)
     count = len(ordered)
     if (
         count not in (3, 4, 5)
@@ -204,14 +213,14 @@ def require_layers(layers: list[dict]) -> None:
         raise LayoutError("밑판·중간 레이어·맨 뒤판 구성이 올바르지 않습니다.")
     for layer in ordered:
         pieces = layer.get("pieces", [])
-        problems = blocking(check_layer(layer["role"], pieces))
+        problems = blocking(check_layer(layer["role"], pieces, orientation=orientation))
         if problems:
             raise LayoutError(f"{layer['index'] + 1}번 레이어 인쇄 규격 오류: {codes(problems)}")
         if layer["role"] == "back" and len(pieces) != 1:
             raise LayoutError("맨 뒤판은 날개가 연결된 한 장이어야 합니다.")
         if layer["role"] == "base" and (
             len(pieces) != 1
-            or abs(pieces[0]["widthMm"] - BASE_PLATE[0]) > 0.5
-            or abs(pieces[0]["heightMm"] - BASE_PLATE[1]) > 0.5
+            or abs(pieces[0]["widthMm"] - base[0]) > 0.5
+            or abs(pieces[0]["heightMm"] - base[1]) > 0.5
         ):
             raise LayoutError("밑판은 지정된 크기의 한 장이어야 합니다.")

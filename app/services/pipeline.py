@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.papercraft import validate
-from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, SCENE_WIDTH
+from app.papercraft.constants import scene_dimensions
 from app.papercraft.layout import LayoutError, Piece
 from app.papercraft.measure import crop_pieces
 from app.papercraft.validate import require_layers
@@ -44,36 +44,13 @@ def save_thumb(src_rel: str, rel: str) -> str:
     return rel
 
 
-def compose_preview(layer_rels: list[str], rel: str) -> str:
-    """레이어를 뒤에서 앞으로 겹쳐 한 장으로. 화면 3의 전체 미리보기.
-
-    레이어 순서는 base, mid..., back이므로 뒤에서부터 깔아야 앞 요소가 위에 온다.
-    """
-    from PIL import Image
-
-    if not layer_rels:
-        raise ValueError("합성할 레이어가 없습니다.")
-
-    paths = [storage_path(r) for r in layer_rels]
-    with Image.open(paths[0]) as first:
-        size = first.size
-
-    canvas = Image.new("RGBA", size, (255, 255, 255, 255))
-    for path in reversed(paths):
-        with Image.open(path) as im:
-            layer = im.convert("RGBA")
-            if layer.size != size:
-                layer = layer.resize(size)
-            canvas.alpha_composite(layer)
-
-    dest = storage_path(rel)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    canvas.convert("RGB").save(dest, format="PNG")
-    return rel
-
-
 def measure_layer(
-    layer_rel: str, session_id: str, blueprint_id: str, index: int, role: str = "mid"
+    layer_rel: str,
+    session_id: str,
+    blueprint_id: str,
+    index: int,
+    role: str = "mid",
+    orientation: str = "landscape",
 ) -> list[dict]:
     """레이어 PNG → 오릴 조각 목록. 잘라낸 PNG도 같이 쓴다.
 
@@ -82,6 +59,7 @@ def measure_layer(
     out_dir = storage_path(f"{session_id}/blueprints/{blueprint_id}/pieces")
     from PIL import Image
 
+    width, height, base = scene_dimensions(orientation)
     with Image.open(storage_path(layer_rel)) as im:
         if role == "base":
             im = im.convert("RGBA")
@@ -93,14 +71,14 @@ def measure_layer(
             im.crop(bounds).save(crop)
             return [
                 {
-                    "widthMm": BASE_PLATE[0],
-                    "heightMm": BASE_PLATE[1],
+                    "widthMm": base[0],
+                    "heightMm": base[1],
                     "xMm": 0.0,
                     "yMm": 0.0,
                     "cropPath": str(crop.relative_to(settings.storage_dir)),
                 }
             ]
-        scene_width = min(SCENE_WIDTH, LAYER_MAX_HEIGHT * im.width / im.height)
+        scene_width = min(width, height * im.width / im.height)
     measured = crop_pieces(
         str(storage_path(layer_rel)), str(out_dir), f"L{index}", scene_width_mm=scene_width
     )
@@ -127,13 +105,17 @@ def pieces_from_layers(layers: list[dict]) -> tuple[list[Piece], dict[str, str]]
     layers는 [{"index":0,"role":"base","pieces":[...]}, ...] 모양.
     번호는 1부터 레이어 순서대로 붙는다. 도면의 번호와 지지대 번호가 이 값이다.
     """
-    require_layers(layers)
+    orientation = layers[0].get("orientation", "landscape") if layers else "landscape"
+    require_layers(layers, orientation=orientation)
     for layer in layers:
         if layer["role"] == "back":
             # 예전에 여러 조각을 한 장으로 합쳐 저장한 결과도 출력 전에 거부한다.
             source = layer.get("imagePath") or layer["pieces"][0]["cropPath"]
             problems = validate.check_layer(
-                "back", layer["pieces"], validate.inspect(str(storage_path(source)))
+                "back",
+                layer["pieces"],
+                validate.inspect(str(storage_path(source)), orientation=orientation),
+                orientation=orientation,
             )
             if validate.blocking(problems):
                 raise LayoutError(f"맨 뒤 배경 판이 올바르지 않습니다: {validate.codes(problems)}")
@@ -168,13 +150,28 @@ def loads(value: str | None) -> dict:
 def layer_dicts(db, blueprint_id: str) -> list[dict]:
     """blueprint_layer 행들을 pieces_from_layers가 먹는 모양으로."""
     from app.crud import blueprint as blueprint_crud
+    from app.crud import draft as draft_crud
+
+    bp = blueprint_crud.get(db, blueprint_id)
+    draft = draft_crud.get(db, bp.draft_id)
 
     return [
         {
             "index": layer.index,
             "role": layer.role,
             "imagePath": layer.image_path,
+            "orientation": draft.orientation,
             "pieces": json.loads(layer.pieces_json or "[]"),
         }
         for layer in blueprint_crud.layers(db, blueprint_id)
     ]
+
+
+def blueprint_preview_path(db, bp) -> str:
+    """'전체'는 설계도의 기준 시안이다. 예전 합성 미리보기도 시안 URL로 교체한다."""
+    from app.crud import draft as draft_crud
+
+    draft = draft_crud.get(db, bp.draft_id)
+    if draft is not None and draft.image_path and storage_path(draft.image_path).is_file():
+        return draft.image_path
+    return bp.preview_path

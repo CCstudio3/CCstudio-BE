@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # 개발 기본값. 실제로 사용할 이미지·텍스트 모델은 환경변수로 설정한다.
     openai_image_model: str = "gpt-image-2.6-sunburst"  # 시안·레이어 분리
     openai_text_model: str = "gpt-6-luna"  # 한→영 번역. 제일 싼 것으로
+    openai_vision_model: str = "gpt-6-luna"  # 시안의 구성품·바닥 경계 배정
     openai_draft_quality: str = "medium"  # 시안은 손님이 고르는 용도
     openai_layer_quality: str = "high"  # 레이어는 오려야 하므로 실루엣이 깨끗해야
     admin_password: str = "1234"

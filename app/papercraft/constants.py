@@ -28,3 +28,9 @@ MAX_SHEETS = 8  # 안전장치. 여기까지 가면 뭔가 잘못된 것이다
 
 MIN_PIECE_MM = 8.0  # 이보다 작은 덩어리는 노이즈로 보고 버린다
 MM_PER_INCH = 25.4
+
+
+def scene_dimensions(orientation: str = "landscape"):
+    """세로형도 접착면을 포함한 A4 한 장의 절반 높이 안에 맞춘다."""
+    width = LAYER_MAX_HEIGHT * 3 / 4 if orientation == "portrait" else SCENE_WIDTH
+    return width, LAYER_MAX_HEIGHT, (width, width * 9 / 21)

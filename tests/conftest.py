@@ -148,7 +148,7 @@ def fake_ai(monkeypatch):
     from tests.test_pipeline_e2e import FakeOpenAI
 
     fake = FakeOpenAI()
-    for name in ("generate_draft", "split_layer", "complete"):
+    for name in ("generate_draft", "split_layer", "complete", "plan_scene"):
         monkeypatch.setattr(openai_client, name, getattr(fake, name))
     return fake
 

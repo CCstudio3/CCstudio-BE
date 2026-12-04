@@ -29,10 +29,19 @@ craft: |
     Sky, clouds, and distant scenery are painted on the backdrop, not separate cut-outs.
   - Shapes must be solid and cuttable: no wisps, no mist, no spray, no lace,
     no strand thinner than 3mm at print size, no semi-transparent edges.
-  - Keep the number of separate cut-out pieces small. Within the same middle
-    layer, merge touching elements into one silhouette instead of scattering
-    many little ones. Never merge foreground objects into the backdrop. Avoid confetti,
+  - Keep the number of separate cut-out pieces small by simplifying fine detail,
+    NEVER by deleting a person or a distinct scene object.
+  - Each person is ONE complete connected cut-out: head, body, arms, clothing,
+    and legs stay together. Never split a person across pieces or depth layers.
+    Keep different people separate and do not merge a person with nearby props.
+  - One middle layer may contain MULTIPLE separate people and props. Layer count
+    is NOT object count. Retain every object exactly once across the depth groups.
+  - Never merge foreground objects into the backdrop. Avoid confetti,
     falling petals, sparkles, flocks of small birds and similar scatter.
+  - Separate the horizontal ground surface from the upright distant environment
+    at their visible ground/wall or ground/horizon boundary. The base has only
+    ground texture. The backdrop has only the vertical or distant environment.
+    People and freestanding objects belong to neither surface.
   - Every piece needs a flat-ish bottom edge wide enough to take a glue tab.
 
 system: |
@@ -48,7 +57,8 @@ system: |
   - Solid, cuttable silhouettes. No thin strands, no fine mist, no
     semi-transparent edges, no drop shadows.
   - Flat-ish lighting. Avoid gradients that cross layer boundaries.
-  - Keep the scene within a 4:3 landscape composition. Preserve natural proportions.
+  - Use the landscape or portrait orientation specified in the request.
+    Preserve natural proportions and the identities and number of people.
 
 # 처음부터 영문 상수로 둔다. 번역 호출 0회.
 # 특정 스튜디오나 작가 이름은 쓰지 않는다. 모델이 거절하기도 하고, 공모전에

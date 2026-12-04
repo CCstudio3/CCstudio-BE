@@ -9,6 +9,7 @@ from app.schemas.session import (
     AcknowledgementRequest,
     AssetUploadResponse,
     DioramaInputSchema,
+    OrientationRequest,
     ProgramSelectRequest,
     SessionCreateResponse,
     SessionState,
@@ -86,3 +87,15 @@ def save_input(
 ):
     """요구사항 6, 8, 9, 11, 14. 프론트는 디바운스 500ms로 호출."""
     session_service.save_input(db, sess, body)
+
+
+@router.patch("/{sid}/diorama/orientation", response_model=OrientationRequest)
+def select_orientation(
+    sid: str,
+    body: OrientationRequest,
+    db: DbSession = Depends(get_db),
+    sess: SessionModel = Depends(get_session),
+):
+    """다음 시안의 가로형·세로형을 선택한다. 사진과 기존 시안은 회전하지 않는다."""
+    session_service.set_orientation(db, sess, body.orientation)
+    return body

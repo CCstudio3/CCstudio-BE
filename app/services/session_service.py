@@ -21,7 +21,7 @@ from app.schemas.session import (
     SessionCreateResponse,
     SessionState,
 )
-from app.services import catalog_service
+from app.services import catalog_service, pipeline
 
 LOCKED_STATES = {"finalizing", "done"}
 
@@ -73,14 +73,16 @@ def get_state(db: DbSession, sess: SessionModel) -> SessionState:
             signed_url=sign_url(d.image_path) if d.image_path else "",
             thumb_url=sign_url(d.thumb_path) if d.thumb_path else None,
             selected=d.selected,
+            orientation=d.orientation,
         )
         for d in draft_crud.list_by_session(db, sess.id)
     ]
     blueprints = [
         BlueprintItem(
             blueprint_id=b.id,
+            draft_id=b.draft_id,
             no=b.no,
-            preview_url=sign_url(b.preview_path) if b.preview_path else "",
+            preview_url=sign_url(pipeline.blueprint_preview_path(db, b)),
             sheet_count=b.sheet_count,
         )
         for b in blueprint_crud.list_by_session(db, sess.id)
@@ -98,6 +100,7 @@ def get_state(db: DbSession, sess: SessionModel) -> SessionState:
             decoration=row.decoration,
             extra_request=row.extra_request,
             layer_count=row.layer_count,
+            orientation=row.orientation,
         ),
         reference_asset=reference,
         drafts=drafts,
@@ -151,4 +154,19 @@ def save_input(db: DbSession, sess: SessionModel, body: DioramaInputSchema) -> N
         decoration=body.decoration,
         extra_request=body.extra_request,
         layer_count=body.layer_count,
+        orientation=(
+            body.orientation
+            if "orientation" in body.model_fields_set
+            else session_crud.get_input(db, sess.id).orientation
+        ),
     )
+
+
+@session_mutation
+@transactional
+def set_orientation(db: DbSession, sess: SessionModel, orientation: str) -> None:
+    if sess.state in LOCKED_STATES:
+        raise SessionLocked
+    if orientation not in {"landscape", "portrait"}:
+        raise InvalidInput("방향은 landscape 또는 portrait입니다.")
+    session_crud.save_input(db, sess.id, orientation=orientation)

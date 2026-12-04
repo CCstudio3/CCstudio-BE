@@ -30,15 +30,41 @@ class FakeOpenAI:
         self.draft_calls = 0
         self.split_calls = 0
         self.text_calls = 0
+        self.plan_calls = 0
+        self.allocations = []
+        self.orientations = []
         self.split_roles: list[str] = []
         self.corrections: list[str] = []
         # 규격 검사 테스트용. 첫 밑판을 일부러 규격 밖으로 그린다.
         self.bad_base_until = 0
         self.bad_back_until = 0
 
-    def generate_draft(self, prompt, reference_path=None):
+    def generate_draft(self, prompt, reference_path=None, orientation="landscape"):
         self.draft_calls += 1
+        self.orientations.append(orientation)
+        if orientation == "portrait":
+            return _png([(0, 0, 511, 767)], (240, 200, 150, 255), size=(512, 768))
         return _png([(0, 0, W - 1, H - 1)], (240, 200, 150, 255))
+
+    def plan_scene(self, draft_path, layer_count):
+        from app.services.scene_plan import ScenePlan
+
+        self.plan_calls += 1
+        return ScenePlan(
+            ground="sand",
+            backdrop="sky and distant sea",
+            ground_boundary="horizon at 65 percent from the top",
+            objects=[
+                {
+                    "id": f"{index}-{obj}",
+                    "kind": "person" if obj == 0 else "object",
+                    "description": f"standing cut-out {obj} at depth {index}",
+                    "layer_index": index,
+                }
+                for index in range(1, layer_count - 1)
+                for obj in range(3)
+            ],
+        ).validate_layers(layer_count)
 
     def split_layer(
         self,
@@ -49,9 +75,12 @@ class FakeOpenAI:
         style_prompt,
         edit_note="",
         correction="",
+        allocation="",
+        orientation="landscape",
     ):
         self.split_calls += 1
         self.split_roles.append(role)
+        self.allocations.append(allocation)
         if correction:
             self.corrections.append(correction)
         if role == "base":
@@ -80,7 +109,7 @@ def ctx(client, monkeypatch, output_root):
     fake = FakeOpenAI()
     import app.services.openai_client as real
 
-    for attr in ("generate_draft", "split_layer", "complete"):
+    for attr in ("generate_draft", "split_layer", "complete", "plan_scene"):
         monkeypatch.setattr(real, attr, getattr(fake, attr))
 
     return client, fake, output_root

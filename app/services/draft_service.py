@@ -51,6 +51,7 @@ def _item(row) -> DraftItem:
         signed_url=sign_url(row.image_path) if row.image_path else "",
         thumb_url=sign_url(row.thumb_path) if row.thumb_path else None,
         selected=row.selected,
+        orientation=row.orientation,
     )
 
 
@@ -112,6 +113,7 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
         extra_request=row.extra_request,
         layer_count=row.layer_count,
         include_extra_request=body.include_extra_request,
+        orientation=row.orientation,
     )
 
     existing = draft_crud.find_by_hash(db, sess.id, digest)
@@ -151,6 +153,7 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
                 "decoration": row.decoration,
                 "extraRequest": row.extra_request,
                 "layerCount": row.layer_count,
+                "orientation": row.orientation,
             },
         },
     )
@@ -197,6 +200,7 @@ def run_draft_job(job_id: str) -> None:
             decoration_en=decoration_en,
             extra_request_en=extra_en,
             layer_count=row["layerCount"],
+            orientation=row.get("orientation", "landscape"),
         )
 
         reference = None
@@ -208,7 +212,8 @@ def run_draft_job(job_id: str) -> None:
                 reference = str(pipeline.storage_path(asset.path))
             job_crud.set_progress(db, job_id, 30)
 
-        png = openai_client.generate_draft(text, reference)
+        orientation = row.get("orientation", "landscape")
+        png = openai_client.generate_draft(text, reference, orientation=orientation)
         with job_service.step(db, job_id) as (_, sess):
             job_crud.set_progress(db, job_id, 80)
             no = draft_crud.next_no(db, sess.id)
@@ -220,7 +225,9 @@ def run_draft_job(job_id: str) -> None:
             job_service.on_failure(db, lambda: unlink_storage(thumb_rel))
             image_rel = pipeline.save_png(png, f"{sess.id}/drafts/{no:02d}.png")
             thumb_rel = pipeline.save_thumb(image_rel, f"{sess.id}/drafts/{no:02d}_thumb.png")
-            draft = draft_crud.create(db, sess.id, no, digest, image_rel, thumb_rel)
+            draft = draft_crud.create(
+                db, sess.id, no, digest, image_rel, thumb_rel, orientation=orientation
+            )
             if no == 1:
                 draft_crud.set_selected(db, sess.id, draft.id)
             job_crud.set_succeeded(
@@ -232,5 +239,6 @@ def run_draft_job(job_id: str) -> None:
                     "signedUrl": sign_url(image_rel),
                     "thumbUrl": sign_url(thumb_rel),
                     "createdAt": draft.created_at.astimezone().isoformat(),
+                    "orientation": orientation,
                 },
             )

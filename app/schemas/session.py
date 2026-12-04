@@ -34,6 +34,11 @@ class DioramaInputSchema(CamelModel):
     decoration: str = Field(default="", max_length=300)
     extra_request: str = Field(default="", max_length=300)
     layer_count: Literal[3, 4, 5] = 3
+    orientation: Literal["landscape", "portrait"] = "landscape"
+
+
+class OrientationRequest(CamelModel):
+    orientation: Literal["landscape", "portrait"]
 
 
 class DraftItem(CamelModel):
@@ -42,10 +47,12 @@ class DraftItem(CamelModel):
     signed_url: str
     thumb_url: str | None = None
     selected: bool = False
+    orientation: Literal["landscape", "portrait"] = "landscape"
 
 
 class BlueprintItem(CamelModel):
     blueprint_id: str
+    draft_id: str
     no: int
     preview_url: str
     sheet_count: int | None = None

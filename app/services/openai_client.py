@@ -8,6 +8,7 @@
 | `split_layer`    | 이미지 | 시안 → 레이어 1장 | 레이어 수만큼 |
 | `complete`       | 텍스트 | 번역              | 캐시 미스일 때 |
 | `moderate_image` | 검사   | 업로드 이미지 검사 | 업로드마다 1회 |
+| `plan_scene`     | 비전   | 구성품·바닥 경계 배정 | 전체 설계도당 1회 |
 
 모델명은 코드에 박지 않고 .env로 뺀다. 가격표도 모델 목록도 수시로 바뀐다.
 config의 기본값은 2026년 12월 기준이고, 구현 시점에 단가를 확인해 1인당 재료비를
@@ -20,11 +21,13 @@ import time
 from pathlib import Path
 
 from openai import APIConnectionError, APIStatusError
+from pydantic import ValidationError
 
 from app.core.config import settings
 from app.core.errors import UpstreamFailed
-from app.papercraft.constants import BASE_PLATE, SCENE_WIDTH
+from app.papercraft.constants import scene_dimensions
 from app.services.prompt import craft_brief
+from app.services.scene_plan import ScenePlan
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +36,10 @@ BACKOFF_SECONDS = 1.5
 
 # 시안 캔버스. 명세의 21:14.8(A5 가로)에 가장 가까우면서 16의 배수인 값.
 DRAFT_SIZE = "1536x1024"
+
+
+def image_size(orientation: str = "landscape") -> str:
+    return "1024x1536" if orientation == "portrait" else DRAFT_SIZE
 
 
 def _client():
@@ -99,7 +106,9 @@ def moderate_image(path: str) -> bool:
     return flagged
 
 
-def generate_draft(prompt: str, reference_path: str | None = None) -> bytes:
+def generate_draft(
+    prompt: str, reference_path: str | None = None, orientation: str = "landscape"
+) -> bytes:
     """시안 1장. 손님이 화면 2에서 보고 고르는 그림이다.
 
     레퍼런스 사진이 있으면 edit으로, 없으면 generate로 간다. 프롬프트에는
@@ -117,14 +126,14 @@ def generate_draft(prompt: str, reference_path: str | None = None) -> bytes:
                     model=settings.openai_image_model,
                     image=f,
                     prompt=prompt,
-                    size=DRAFT_SIZE,
+                    size=image_size(orientation),
                     output_format="png",
                     quality=settings.openai_draft_quality,
                 )
         return client.images.generate(
             model=settings.openai_image_model,
             prompt=prompt,
-            size=DRAFT_SIZE,
+            size=image_size(orientation),
             output_format="png",
             quality=settings.openai_draft_quality,
         )
@@ -140,6 +149,8 @@ def split_layer(
     style_prompt: str,
     edit_note: str = "",
     correction: str = "",
+    allocation: str = "",
+    orientation: str = "landscape",
 ) -> bytes:
     """시안 1장에서 레이어 한 장을 뽑는다. 투명 배경 RGBA PNG.
 
@@ -154,7 +165,9 @@ def split_layer(
        '앞에 아무것도 없었던 것처럼 배경을 완성하라'를 프롬프트에 넣는다.
     """
     client = _client()
-    prompt = build_split_prompt(layer_index, layer_count, role, style_prompt, edit_note, correction)
+    prompt = build_split_prompt(
+        layer_index, layer_count, role, style_prompt, edit_note, correction, allocation, orientation
+    )
 
     def call():
         with open(draft_path, "rb") as f:
@@ -163,7 +176,7 @@ def split_layer(
                 image=f,
                 prompt=prompt,
                 background="transparent",
-                size=DRAFT_SIZE,
+                size=image_size(orientation),
                 output_format="png",
                 quality=settings.openai_layer_quality,
             )
@@ -178,6 +191,8 @@ def build_split_prompt(
     style_prompt: str,
     edit_note: str = "",
     correction: str = "",
+    allocation: str = "",
+    orientation: str = "landscape",
 ) -> str:
     """분리 프롬프트. 테스트에서 문자열만 따로 확인할 수 있게 밖으로 뺐다."""
     where = {
@@ -187,7 +202,7 @@ def build_split_prompt(
     }.get(role, "the middle ground")
 
     lines = [
-        craft_brief(),
+        craft_brief(orientation),
         "",
         f"From the reference image, redraw ONLY layer {layer_index + 1} of {layer_count}: {where}.",
         "Output a transparent PNG containing just that layer's artwork.",
@@ -196,9 +211,15 @@ def build_split_prompt(
         "- Solid, cuttable silhouettes with clean edges. No soft fades, no drop shadows,",
         "  no semi-transparent pixels, no thin strands thinner than 3mm at print size.",
         "- Remove every element that belongs to another layer. Leave those areas transparent.",
-        "- Keep this layer to as few separate cut-out pieces as possible.",
+        "- One layer can contain MULTIPLE separate cut-out pieces. Never omit assigned objects.",
+        "- Each person is ONE complete connected cut-out; do not split head, limbs or clothing.",
+        "- Preserve every assigned object and each person's identity, pose, clothes and scale.",
+        "- Do not merge different people or glue a person to a prop with a ground strip.",
         "- Do not add new objects, text, watermarks or borders.",
     ]
+    width, _height, base = scene_dimensions(orientation)
+    if allocation:
+        lines.append(allocation)
     if role == "back":
         lines.append(
             "- Extract only the actual farthest background: sky, distant landscape, or wall. "
@@ -211,7 +232,7 @@ def build_split_prompt(
         )
         lines.append(
             "- It must be ONE wide unbroken panel spanning the full width of the "
-            f"frame, printed about {SCENE_WIDTH:.0f}mm across, with flat vertical sides "
+            f"frame, printed about {width:.0f}mm across, with flat vertical sides "
             "and a flat bottom edge. Leave room outside the artwork for server-added wings; "
             "do not include wings or tabs in this image."
         )
@@ -220,7 +241,7 @@ def build_split_prompt(
             "- Draw ONE single rectangular ground panel, seen from directly above, "
             f"spanning the frame width with a 21:9 width-to-depth ratio, "
             "with transparent space above and below if needed. "
-            f"It is printed at {BASE_PLATE[0]:.0f} by {BASE_PLATE[1]:.0f}mm. "
+            f"It is printed at {base[0]:.0f} by {base[1]:.0f}mm. "
             "It must be one unbroken rectangle, not several separate patches."
         )
     if role == "mid":
@@ -236,6 +257,60 @@ def build_split_prompt(
         # 서버 검사에 걸려 다시 부르는 경우. 무엇이 틀렸는지 구체적으로 말해준다.
         lines.append(f"The previous attempt was rejected. {correction}")
     return "\n".join(lines)
+
+
+def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
+    """시안을 보고 구성품을 빠짐없이 나눈다. 치수 계산에는 사용하지 않는다."""
+    payload = base64.b64encode(Path(draft_path).read_bytes()).decode("ascii")
+    instruction = (
+        f"Plan a paper diorama with {layer_count} layers from this exact draft. "
+        "Inventory EVERY visible person and distinct freestanding object, including small props. "
+        "Assign each to exactly one middle layer_index, numbered 1 (nearest) through "
+        f"{layer_count - 2} (farthest middle ground). Every middle layer must have objects. "
+        "A middle layer is a depth group and may have MANY independent cut-outs; "
+        "never remove objects to match layer count. Assign every person their own unique ID "
+        "and ONE complete connected cut-out, never body-part entries or a group of people. "
+        "Describe identity/clothing/pose and relative position and size to preserve them. "
+        "Do not combine people with props or each other. "
+        "ground describes ONLY the horizontal floor/table/terrain texture for layer 0. "
+        "backdrop describes ONLY the distant/vertical environment for the last layer. "
+        "ground_boundary identifies the visible ground/horizon or floor/wall boundary "
+        "with a clear description and approximate percentage from the top of the draft. "
+        "Neither ground nor backdrop includes people or freestanding props. "
+        "If a surface is occluded, describe how to complete it without deleting any object. "
+        "Return the complete plan in English using the supplied JSON schema."
+    )
+    client = _client()
+
+    def call():
+        return client.responses.create(
+            model=settings.openai_vision_model,
+            reasoning={"effort": "none"},
+            input=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": instruction},
+                        {"type": "input_image", "image_url": f"data:image/png;base64,{payload}"},
+                    ],
+                }
+            ],
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "diorama_scene_plan",
+                    "strict": True,
+                    "schema": ScenePlan.model_json_schema(),
+                }
+            },
+            max_output_tokens=4000,
+        )
+
+    response = _retry("구성품 배정", call)
+    try:
+        return ScenePlan.model_validate_json(response.output_text).validate_layers(layer_count)
+    except (ValidationError, ValueError, TypeError, AttributeError) as exc:
+        raise UpstreamFailed("시안의 구성품 배정이 올바르지 않습니다. 다시 생성해주세요.") from exc
 
 
 def complete(prompt: str, max_tokens: int = 200) -> str:
