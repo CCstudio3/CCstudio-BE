@@ -4,18 +4,22 @@
 programs:
   - key: paper-diorama
     title: 종이 디오라마
+    description: 사진 한 장을 입체 종이 디오라마 설계도로 만들어 드립니다.
     price: 22000
     available: true
   - key: paper-doll
     title: 종이 인형
+    description: 사진 속 모습을 종이 인형과 옷으로 만들어 드립니다.
     price: 30000
     available: false
   - key: my-song
     title: 나만의 노래
+    description: 오늘의 이야기를 짧은 노래로 만들어 드립니다.
     price: 18000
     available: false
   - key: my-video
     title: 나만의 영상
+    description: 사진을 짧은 영상으로 만들어 드립니다.
     price: 26000
     available: false
 
