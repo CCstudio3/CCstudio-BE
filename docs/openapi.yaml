@@ -2371,6 +2371,15 @@ components:
           type: boolean
           title: Needssupport
           default: false
+        hasWings:
+          type: boolean
+          title: Haswings
+          default: false
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
       type: object
       required:
       - index
@@ -2404,6 +2413,10 @@ components:
         title:
           type: string
           title: Title
+        description:
+          type: string
+          title: Description
+          default: ''
         price:
           type: integer
           title: Price
@@ -2504,6 +2517,10 @@ components:
           $ref: '#/components/schemas/Acknowledged'
         input:
           $ref: '#/components/schemas/DioramaInputSchema'
+        referenceAsset:
+          anyOf:
+          - $ref: '#/components/schemas/AssetUploadResponse'
+          - type: 'null'
         drafts:
           items:
             $ref: '#/components/schemas/DraftItem'
