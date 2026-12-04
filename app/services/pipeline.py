@@ -10,9 +10,11 @@ import json
 from pathlib import Path
 
 from app.core.config import settings
+from app.papercraft import validate
 from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, SCENE_WIDTH
-from app.papercraft.layout import Piece
+from app.papercraft.layout import LayoutError, Piece
 from app.papercraft.measure import crop_pieces
+from app.papercraft.validate import require_layers
 
 THUMB_EDGE = 480
 
@@ -125,6 +127,16 @@ def pieces_from_layers(layers: list[dict]) -> tuple[list[Piece], dict[str, str]]
     layers는 [{"index":0,"role":"base","pieces":[...]}, ...] 모양.
     번호는 1부터 레이어 순서대로 붙는다. 도면의 번호와 지지대 번호가 이 값이다.
     """
+    require_layers(layers)
+    for layer in layers:
+        if layer["role"] == "back":
+            # 예전에 여러 조각을 한 장으로 합쳐 저장한 결과도 출력 전에 거부한다.
+            source = layer.get("imagePath") or layer["pieces"][0]["cropPath"]
+            problems = validate.check_layer(
+                "back", layer["pieces"], validate.inspect(str(storage_path(source)))
+            )
+            if validate.blocking(problems):
+                raise LayoutError(f"맨 뒤 배경 판이 올바르지 않습니다: {validate.codes(problems)}")
     pieces: list[Piece] = []
     images: dict[str, str] = {}
     no = 0
@@ -161,6 +173,7 @@ def layer_dicts(db, blueprint_id: str) -> list[dict]:
         {
             "index": layer.index,
             "role": layer.role,
+            "imagePath": layer.image_path,
             "pieces": json.loads(layer.pieces_json or "[]"),
         }
         for layer in blueprint_crud.layers(db, blueprint_id)

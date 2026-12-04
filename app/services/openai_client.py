@@ -1,12 +1,13 @@
 """OpenAI 호출. 재시도와 UpstreamFailed 변환은 여기서만 한다.
 
-호출 지점은 세 군데뿐이다(번역은 translate.py가 이 모듈의 complete를 쓴다).
+번역은 translate.py, 업로드 검사는 moderation.py가 이 모듈을 사용한다.
 
 | 함수             | 종류   | 언제              | 횟수          |
 |------------------|--------|-------------------|---------------|
 | `generate_draft` | 이미지 | 시안 생성         | 1             |
 | `split_layer`    | 이미지 | 시안 → 레이어 1장 | 레이어 수만큼 |
 | `complete`       | 텍스트 | 번역              | 캐시 미스일 때 |
+| `moderate_image` | 검사   | 업로드 이미지 검사 | 업로드마다 1회 |
 
 모델명은 코드에 박지 않고 .env로 뺀다. 가격표도 모델 목록도 수시로 바뀐다.
 config의 기본값은 2026년 12월 기준이고, 구현 시점에 단가를 확인해 1인당 재료비를
@@ -22,7 +23,8 @@ from openai import APIConnectionError, APIStatusError
 
 from app.core.config import settings
 from app.core.errors import UpstreamFailed
-from app.papercraft.constants import BASE_PLATE
+from app.papercraft.constants import BASE_PLATE, SCENE_WIDTH
+from app.services.prompt import craft_brief
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +80,25 @@ def _first_image(response) -> bytes:
     return base64.b64decode(data[0].b64_json)
 
 
+def moderate_image(path: str) -> bool:
+    """정규화된 업로드 PNG를 검사하고 flagged 여부를 돌려준다."""
+    payload = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    client = _client().with_options(timeout=30.0)
+
+    def call():
+        return client.moderations.create(
+            model="omni-moderation-latest",
+            input=[{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{payload}"}}],
+        )
+
+    response = _retry("이미지 검사", call)
+    results = getattr(response, "results", None)
+    flagged = getattr(results[0], "flagged", None) if results and len(results) == 1 else None
+    if not isinstance(flagged, bool):
+        raise UpstreamFailed("이미지 검사 응답이 올바르지 않습니다.")
+    return flagged
+
+
 def generate_draft(prompt: str, reference_path: str | None = None) -> bytes:
     """시안 1장. 손님이 화면 2에서 보고 고르는 그림이다.
 
@@ -118,6 +139,7 @@ def split_layer(
     role: str,
     style_prompt: str,
     edit_note: str = "",
+    correction: str = "",
 ) -> bytes:
     """시안 1장에서 레이어 한 장을 뽑는다. 투명 배경 RGBA PNG.
 
@@ -132,7 +154,7 @@ def split_layer(
        '앞에 아무것도 없었던 것처럼 배경을 완성하라'를 프롬프트에 넣는다.
     """
     client = _client()
-    prompt = build_split_prompt(layer_index, layer_count, role, style_prompt, edit_note)
+    prompt = build_split_prompt(layer_index, layer_count, role, style_prompt, edit_note, correction)
 
     def call():
         with open(draft_path, "rb") as f:
@@ -155,15 +177,18 @@ def build_split_prompt(
     role: str,
     style_prompt: str,
     edit_note: str = "",
+    correction: str = "",
 ) -> str:
     """분리 프롬프트. 테스트에서 문자열만 따로 확인할 수 있게 밖으로 뺐다."""
     where = {
         "base": "the ground plane the whole scene stands on",
         "mid": "the standing elements in the middle ground",
-        "back": "the backdrop behind everything else",
+        "back": "the rearmost environmental background behind every standing object",
     }.get(role, "the middle ground")
 
     lines = [
+        craft_brief(),
+        "",
         f"From the reference image, redraw ONLY layer {layer_index + 1} of {layer_count}: {where}.",
         "Output a transparent PNG containing just that layer's artwork.",
         "Hard constraints:",
@@ -171,23 +196,45 @@ def build_split_prompt(
         "- Solid, cuttable silhouettes with clean edges. No soft fades, no drop shadows,",
         "  no semi-transparent pixels, no thin strands thinner than 3mm at print size.",
         "- Remove every element that belongs to another layer. Leave those areas transparent.",
+        "- Keep this layer to as few separate cut-out pieces as possible.",
         "- Do not add new objects, text, watermarks or borders.",
     ]
     if role == "back":
         lines.append(
+            "- Extract only the actual farthest background: sky, distant landscape, or wall. "
+            "Exclude all people, potted plants, furniture, and freestanding foreground "
+            "or middle-ground objects. Do not flatten or combine those objects into this panel."
+        )
+        lines.append(
             "- Complete the backdrop as if nothing had ever stood in front of it. "
             "Fill in what the foreground was hiding."
         )
+        lines.append(
+            "- It must be ONE wide unbroken panel spanning the full width of the "
+            f"frame, printed about {SCENE_WIDTH:.0f}mm across, with flat vertical sides "
+            "and a flat bottom edge. Leave room outside the artwork for server-added wings; "
+            "do not include wings or tabs in this image."
+        )
     if role == "base":
         lines.append(
-            "- Draw a single rectangular ground panel seen from directly above, "
-            f"with a 21:9 width-to-depth ratio. It will be printed at "
-            f"{BASE_PLATE[0]:.1f} by {BASE_PLATE[1]:.1f}mm."
+            "- Draw ONE single rectangular ground panel, seen from directly above, "
+            f"spanning the frame width with a 21:9 width-to-depth ratio, "
+            "with transparent space above and below if needed. "
+            f"It is printed at {BASE_PLATE[0]:.0f} by {BASE_PLATE[1]:.0f}mm. "
+            "It must be one unbroken rectangle, not several separate patches."
+        )
+    if role == "mid":
+        lines.append(
+            "- Each standing element must have a flat bottom edge resting on the "
+            "ground line, wide enough to take a 20mm glue tab."
         )
     if style_prompt:
         lines.append(f"Style reminder: {style_prompt}")
     if edit_note:
         lines.append(f"Requested change for this layer: {edit_note}")
+    if correction:
+        # 서버 검사에 걸려 다시 부르는 경우. 무엇이 틀렸는지 구체적으로 말해준다.
+        lines.append(f"The previous attempt was rejected. {correction}")
     return "\n".join(lines)
 
 

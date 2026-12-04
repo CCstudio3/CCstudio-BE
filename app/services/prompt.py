@@ -14,6 +14,8 @@ from typing import Any
 
 import yaml
 
+from app.papercraft.constants import BASE_PLATE, LAYER_MAX_HEIGHT, SCENE_WIDTH
+
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
 
 
@@ -27,6 +29,21 @@ def system_instruction() -> str:
     return _prompts()["system"].strip()
 
 
+def craft_brief() -> str:
+    """종이 디오라마가 무엇이고 어떻게 조립되는지.
+
+    시안 생성과 레이어 분리 양쪽에 똑같이 들어간다. 모델은 호출마다 기억이 없어서,
+    분리 호출에 이 설명이 없으면 "그림을 예쁘게 그리는 일"로 알아듣고 오릴 수 없는
+    실루엣을 만든다.
+    """
+    brief = _prompts().get("craft", "").strip()
+    return brief + (
+        f"\n\nPrinted artwork envelope: at most {SCENE_WIDTH:.1f}mm wide by "
+        f"{LAYER_MAX_HEIGHT:.1f}mm tall before the glue tab. "
+        f"The horizontal base is {BASE_PLATE[0]:.1f} by {BASE_PLATE[1]:.1f}mm (21:9)."
+    )
+
+
 def style_prompt(art_style: str) -> str:
     return (_prompts().get("art_styles") or {}).get(art_style, "").strip()
 
@@ -38,7 +55,7 @@ def build_draft_prompt(
     layer_count: int,
 ) -> str:
     """시안용. 순서 고정."""
-    parts = [system_instruction(), style_prompt(art_style)]
+    parts = [system_instruction(), craft_brief(), style_prompt(art_style)]
     if decoration_en:
         parts.append(f"Scene details: {decoration_en}")
     if extra_request_en:
@@ -93,6 +110,7 @@ def blueprint_hash(
 ) -> str:
     return input_hash(
         kind="blueprint",
+        backdrop_policy="background-only-v1",
         draft=draft_id,
         layers=layer_count,
         target="all" if target_layer is None else target_layer,
@@ -103,7 +121,14 @@ def blueprint_hash(
 
 def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> str:
     """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
-    return input_hash(kind="layer", draft=draft_id, index=layer_index, role=role, edit=edit_text)
+    return input_hash(
+        kind="layer",
+        backdrop_policy="background-only-v1",
+        draft=draft_id,
+        index=layer_index,
+        role=role,
+        edit=edit_text,
+    )
 
 
 def roles_for(layer_count: int) -> list[str]:

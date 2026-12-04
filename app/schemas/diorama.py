@@ -29,6 +29,8 @@ class LayerSpec(CamelModel):
     height_mm: float
     image_url: str  # 화면 3의 레이어 탭 미리보기
     needs_support: bool = False
+    has_wings: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class BlueprintResult(CamelModel):

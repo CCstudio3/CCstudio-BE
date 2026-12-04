@@ -37,6 +37,7 @@ from app.crud import draft as draft_crud
 from app.crud import job as job_crud
 from app.crud import session as session_crud
 from app.models import Session as SessionModel
+from app.papercraft import validate
 from app.papercraft.layout import LayoutError, plan
 from app.papercraft.support import needs_support
 from app.schemas.diorama import (
@@ -49,6 +50,9 @@ from app.schemas.session import Quota
 from app.services import job_service, moderation, pipeline, prompt
 
 log = logging.getLogger(__name__)
+
+# 규격 검사에 걸리면 한 번만 다시 뽑는다. 이미지 호출 한 번이 그대로 돈이다.
+VALIDATION_ATTEMPTS = 2
 
 KIND = "blueprint"
 LOCKED_STATES = {"finalizing", "done"}
@@ -164,6 +168,7 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
 
 def _result(db: DbSession, bp) -> BlueprintResult:
     layers = blueprint_crud.layers(db, bp.id)
+    spec = pipeline.loads(bp.spec_json)
     return BlueprintResult(
         blueprint_id=bp.id,
         no=bp.no,
@@ -176,11 +181,14 @@ def _result(db: DbSession, bp) -> BlueprintResult:
                 width_mm=layer.width_mm or 0.0,
                 height_mm=layer.height_mm or 0.0,
                 image_url=sign_url(layer.image_path),
-                needs_support=needs_support(layer.height_mm or 0.0) and layer.role != "base",
+                needs_support=needs_support(layer.height_mm or 0.0)
+                and layer.role not in {"base", "back"},
+                has_wings=layer.role == "back",
+                warnings=spec.get("layerWarnings", {}).get(str(layer.index), []),
             )
             for layer in layers
         ],
-        supports=pipeline.loads(bp.spec_json).get("supports", 0),
+        supports=spec.get("supports", 0),
         sheet_count=bp.sheet_count or 0,
     )
 
@@ -233,13 +241,17 @@ def run_blueprint_job(job_id: str) -> None:
         style = prompt.style_prompt(hint["artStyle"] or "")
         layer_rels: list[str] = []
 
+        layer_warnings: dict[str, list[str]] = {}
+
         for index, role in enumerate(roles):
             with job_service.step(db, job_id):
                 pass
             reused = reusable.get(index)
             rel = f"{session_id}/blueprints/{bp_id}/L{index}.png"
+            note = edit_text if (target is None or target == index) else ""
+            png = None
+            digest = ""
             if reused is None:
-                note = edit_text if (target is None or target == index) else ""
                 png = openai_client.split_layer(
                     draft_path=draft_path,
                     layer_index=index,
@@ -249,18 +261,60 @@ def run_blueprint_job(job_id: str) -> None:
                     edit_note=note,
                 )
                 digest = prompt.layer_hash(hint["draftId"], index, role, note)
+
+            # 저장 → 실측 → 규격 검사. 구조가 틀렸으면 한 번만 다시 부른다.
+            # 역할을 지정했다고 모델이 밑판 자리에 밑판을 그려 보낸다는 보장은 없다.
+            measured: list[dict] = []
+            problems: list[validate.Problem] = []
+            for attempt in range(VALIDATION_ATTEMPTS):
+                with job_service.step(db, job_id):
+                    if reused is not None:
+                        source_rel, digest = reused
+                        dest = pipeline.storage_path(rel)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(pipeline.storage_path(source_rel), dest)
+                    else:
+                        pipeline.save_png(png, rel)
+                    measured = pipeline.measure_layer(rel, session_id, bp_id, index, role=role)
+                    # 밑판은 measure가 치수를 21:9로 강제하므로 원본 그림을 따로 본다.
+                    shape = validate.inspect(str(pipeline.storage_path(rel)))
+                    problems = validate.check_layer(role, measured, shape)
+
+                must_fix = validate.blocking(problems)
+                last_try = attempt == VALIDATION_ATTEMPTS - 1
+                if reused is not None or not must_fix or last_try:
+                    break
+
+                log.info(
+                    "레이어 %s(%s) 규격 미달, 다시 뽑는다: %s",
+                    index,
+                    role,
+                    validate.codes(must_fix),
+                )
+                with job_service.step(db, job_id):
+                    pass
+                png = openai_client.split_layer(
+                    draft_path=draft_path,
+                    layer_index=index,
+                    layer_count=hint["layerCount"],
+                    role=role,
+                    style_prompt=style,
+                    edit_note=note,
+                    correction=validate.correction_text(must_fix),
+                )
+
+            if not measured:
+                raise LayoutError(f"{index + 1}번 레이어에 오릴 수 있는 조각이 없습니다.")
+            if role == "back" and validate.blocking(problems):
+                raise LayoutError(f"맨 뒤 배경 판을 다시 생성해주세요: {validate.codes(problems)}")
+            if problems:
+                # 두 번째도 어긋났다. 실패시키지는 않는다. 손님은 그림을 받아야 하고,
+                # 어긋난 레이어는 화면 3에서 지목해 다시 뽑을 수 있다.
+                layer_warnings[str(index)] = validate.codes(problems)
+                log.warning("레이어 %s(%s) 규격 경고: %s", index, role, validate.codes(problems))
+
+            layer_rels.append(rel)
             with job_service.step(db, job_id):
-                if reused is not None:
-                    source_rel, digest = reused
-                    dest = pipeline.storage_path(rel)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(pipeline.storage_path(source_rel), dest)
-                else:
-                    pipeline.save_png(png, rel)
-                layer_rels.append(rel)
-                measured = pipeline.measure_layer(rel, session_id, bp_id, index, role=role)
-                if not measured:
-                    raise LayoutError(f"{index + 1}번 레이어에 오릴 수 있는 조각이 없습니다.")
                 blueprint_crud.add_layer(
                     db,
                     bp_id,
@@ -296,6 +350,7 @@ def run_blueprint_job(job_id: str) -> None:
                         "supports": len(sheet_plan.supports),
                         "supportScale": sheet_plan.support_scale,
                         "pieceCount": len(pieces),
+                        "layerWarnings": layer_warnings,
                     }
                 ),
             )
