@@ -1,0 +1,78 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import Field
+
+from app.schemas.base import CamelModel
+
+
+class Quota(CamelModel):
+    used: int
+    limit: int
+
+
+class Quotas(CamelModel):
+    draft: Quota
+    blueprint: Quota
+
+
+class Acknowledged(CamelModel):
+    intro: bool = False
+    before_blueprint: bool = False
+
+
+class SessionCreateResponse(CamelModel):
+    session_id: str
+    expires_at: datetime
+    quotas: Quotas
+    acknowledged: Acknowledged
+
+
+class DioramaInputSchema(CamelModel):
+    reference_asset_id: str | None = None
+    art_style: str | None = None  # ghibli | disney | realistic
+    decoration: str = Field(default="", max_length=300)
+    extra_request: str = Field(default="", max_length=300)
+    layer_count: Literal[3, 4, 5] = 3
+
+
+class DraftItem(CamelModel):
+    draft_id: str
+    no: int
+    signed_url: str
+    thumb_url: str | None = None
+    selected: bool = False
+
+
+class BlueprintItem(CamelModel):
+    blueprint_id: str
+    no: int
+    preview_url: str
+    sheet_count: int | None = None
+
+
+class SessionState(CamelModel):
+    session_id: str
+    program: str | None
+    state: Literal["created", "drafting", "blueprinting", "finalizing", "done"]
+    quotas: Quotas
+    acknowledged: Acknowledged
+    input: DioramaInputSchema
+    drafts: list[DraftItem]
+    blueprints: list[BlueprintItem]
+    active_job_id: str | None
+
+
+class ProgramSelectRequest(CamelModel):
+    program: str
+
+
+class AcknowledgementRequest(CamelModel):
+    key: str  # intro | beforeBlueprint
+
+
+class AssetUploadResponse(CamelModel):
+    asset_id: str
+    signed_url: str
+    width: int
+    height: int

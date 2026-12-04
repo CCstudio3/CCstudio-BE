@@ -1,0 +1,66 @@
+from pydantic import Field
+
+from app.schemas.base import CamelModel
+from app.schemas.session import DioramaInputSchema, DraftItem, Quota
+
+
+class DraftCreateRequest(DioramaInputSchema):
+    include_extra_request: bool = False
+
+
+class DraftCreateResponse(CamelModel):
+    job_id: str | None
+    draft_no: int
+    reused: bool = False
+    quota: Quota
+    draft: DraftItem | None = None  # reused=True일 때 즉시 동봉
+
+
+class BlueprintCreateRequest(CamelModel):
+    target_layer: int | None = None  # None이면 전체 재생성
+    layer_edit_text: str = Field(default="", max_length=300)
+    acknowledged: bool = False
+
+
+class LayerSpec(CamelModel):
+    index: int
+    role: str  # base | mid | back
+    width_mm: float
+    height_mm: float
+    image_url: str  # 화면 3의 레이어 탭 미리보기
+    needs_support: bool = False
+
+
+class BlueprintResult(CamelModel):
+    blueprint_id: str
+    no: int
+    layer_count: int
+    preview_url: str
+    layers: list[LayerSpec]
+    supports: int
+    sheet_count: int
+
+
+class BlueprintConfirmRequest(CamelModel):
+    confirmed: bool
+
+
+class BlueprintCreateResponse(CamelModel):
+    job_id: str | None
+    blueprint_no: int
+    reused: bool = False
+    quota: Quota
+
+
+class BlueprintConfirmResponse(CamelModel):
+    job_id: str
+    blueprint_id: str
+
+
+class FinalMeta(CamelModel):
+    ready: bool
+    file_name: str | None = None
+    sheet_count: int | None = None
+    size_bytes: int | None = None
+    saved_path: str | None = None
+    download_url: str | None = None
