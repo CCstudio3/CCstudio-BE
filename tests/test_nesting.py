@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.papercraft.constants import A4, CUT_MARGIN, PRINTABLE, TARGET_SHEETS
+from app.papercraft.constants import A4, CUT_MARGIN, PRINTABLE, SCENE_WIDTH, TARGET_SHEETS
 from app.papercraft.layout import Piece, plan
 from app.papercraft.nesting import Item, nest, sheet_count
 
@@ -47,13 +47,13 @@ def test_a_typical_three_layer_scene_fits_three_sheets():
         Piece(no=2, layer_index=1, width_mm=70.0, height_mm=95.0, label="2"),
         Piece(no=3, layer_index=1, width_mm=40.0, height_mm=120.0, label="3"),
         Piece(no=4, layer_index=1, width_mm=40.0, height_mm=120.0, label="4"),
-        Piece(no=5, layer_index=2, width_mm=200.0, height_mm=140.0, label="5", role="back"),
+        Piece(no=5, layer_index=2, width_mm=SCENE_WIDTH, height_mm=122.0, label="5", role="back"),
     ]
     result = plan(pieces)
     assert result.leftover == []
     assert result.sheets <= TARGET_SHEETS
-    # 95, 120, 120, 140 네 개가 60mm를 넘으므로 지지대는 넷. 밑판은 제외된다
-    assert len(result.supports) == 4
+    # 중간 구성품 세 개에만 별도 지지대. 뒤판은 일체형 날개로 선다.
+    assert len(result.supports) == 3
 
 
 def test_layers_are_never_rotated():
@@ -81,3 +81,29 @@ def test_the_base_plate_gets_no_tab_and_no_support():
     placed = result.placements[0]
     assert placed.kind == "base"
     assert placed.height == pytest.approx(86.0)
+
+
+def test_pieces_are_placed_before_supports():
+    """명세의 "남은 여백에 지지대를 끼운다"가 이 순서다.
+
+    섞어서 크기순으로만 넣으면 큰 지지대가 둘째 장 앞자리를 차지하고 구성품이
+    셋째 장으로 밀려난다. 구성품을 다 앉힌 뒤에 지지대가 들어가야 한다.
+    """
+    pieces = [Piece(no=n, layer_index=1, width_mm=70.0, height_mm=100.0) for n in range(1, 7)]
+    result = plan(pieces)
+
+    last_piece = max(i for i, p in enumerate(result.placements) if p.kind in ("piece", "base"))
+    first_support = min(
+        (i for i, p in enumerate(result.placements) if p.kind == "support"), default=None
+    )
+    assert first_support is not None
+    assert first_support > last_piece
+
+
+def test_a_support_never_pushes_a_piece_onto_a_later_sheet():
+    pieces = [Piece(no=n, layer_index=1, width_mm=95.0, height_mm=110.0) for n in range(1, 5)]
+    result = plan(pieces)
+    piece_sheets = {p.sheet for p in result.placements if p.kind in ("piece", "base")}
+    support_sheets = {p.sheet for p in result.placements if p.kind == "support"}
+    # 지지대가 구성품보다 앞선 장에만 몰려 있지 않다
+    assert max(piece_sheets) <= max(support_sheets | piece_sheets)

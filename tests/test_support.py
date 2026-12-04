@@ -49,3 +49,28 @@ def test_outline_is_closed():
 def test_zero_height_is_rejected():
     with pytest.raises(ValueError):
         build_support(1, 0.0)
+
+
+def test_the_bottom_tab_is_slit_down_the_middle():
+    """절개선이 없으면 밑탭이 한 장으로 이어져 좌우로 꺾이지 않는다.
+
+    두 삼각형을 가운데 능선으로 접었을 때, 각 삼각형의 탭이 서로 반대 방향
+    바깥으로 꺾여야 밑판에 붙는다. 그러려면 탭이 가운데에서 갈라져 있어야 한다.
+    """
+    s = build_support(1, 100.0)
+    cuts = s.cut_lines
+    assert len(cuts) == 1
+
+    x1, y1, x2, y2 = cuts[0]
+    assert x1 == x2 == pytest.approx(s.total_width / 2)  # 가운데
+    assert y1 == pytest.approx(s.height)  # 능선 끝에서 시작해
+    assert y2 == pytest.approx(s.total_height)  # 탭 끝까지
+
+
+def test_the_slit_sits_below_the_ridge_fold_not_across_it():
+    """절개선과 가운데 접는 선은 한 직선 위에 있지만 겹치지 않는다."""
+    s = build_support(1, 100.0)
+    ridge = s.fold_lines[0]
+    cut = s.cut_lines[0]
+    assert ridge[0] == cut[0]  # 같은 x
+    assert ridge[3] == pytest.approx(cut[1])  # 접는 선이 끝나는 곳에서 절개선이 시작

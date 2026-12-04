@@ -7,6 +7,7 @@
 
 from dataclasses import dataclass, field
 
+from app.papercraft.backdrop import Backdrop
 from app.papercraft.constants import SUPPORT_SHRINK, TARGET_SHEETS
 from app.papercraft.nesting import Item, Placement, nest, sheet_count
 from app.papercraft.support import Support, build_support, needs_support
@@ -54,13 +55,17 @@ class SheetPlan:
 def _items(pieces: list[Piece], supports: list[Support]) -> list[Item]:
     out: list[Item] = []
     for p in pieces:
-        w, h = (p.width_mm, p.height_mm) if p.is_flat else with_tab(p.width_mm, p.height_mm)
+        if p.role == "back":
+            back = Backdrop(p.width_mm, p.height_mm)
+            w, h = back.total_width, back.total_height
+        else:
+            w, h = (p.width_mm, p.height_mm) if p.is_flat else with_tab(p.width_mm, p.height_mm)
         out.append(
             Item(
                 id=f"piece-{p.no}",
                 width=w,
                 height=h,
-                kind="base" if p.is_flat else "piece",
+                kind=p.role if p.role in {"base", "back"} else "piece",
                 label=p.label or str(p.no),
                 # 레이어 그림은 돌려 찍으면 안 된다. 손님이 보는 방향이 있다.
                 rotatable=False,
@@ -85,7 +90,7 @@ def build_supports(pieces: list[Piece], scale: float = 1.0) -> list[Support]:
     return [
         build_support(p.no, p.height_mm, scale=scale)
         for p in pieces
-        if not p.is_flat and needs_support(p.height_mm)
+        if p.role not in {"base", "back"} and needs_support(p.height_mm)
     ]
 
 

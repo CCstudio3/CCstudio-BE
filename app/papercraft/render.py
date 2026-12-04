@@ -11,7 +11,8 @@ PDF가 나온다. 미리보기는 SVG, 인쇄물은 PDF다.
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.papercraft.constants import A4, MM_PER_INCH
+from app.papercraft.backdrop import Backdrop
+from app.papercraft.constants import A4, BACK_WING_DEPTH, MM_PER_INCH, PIECE_TAB_HEIGHT
 from app.papercraft.contour import outline, simplify, with_tab
 from app.papercraft.layout import SheetPlan
 from app.papercraft.measure import load_mask
@@ -111,12 +112,31 @@ def _support_prims(p: Placement, support: Support) -> list[Prim]:
         return (p.x + x, p.y + y)
 
     out: list[Prim] = [Poly(points=tuple(place(x, y) for x, y in pts))]
+    for x1, y1, x2, y2 in support.cut_lines:
+        ax, ay = place(x1, y1)
+        bx, by = place(x2, y2)
+        out.append(Poly(points=((ax, ay), (bx, by))))
     for x1, y1, x2, y2 in folds:
         ax, ay = place(x1, y1)
         bx, by = place(x2, y2)
         out.append(Dashed(ax, ay, bx, by))
-    cx, cy = place(w / 2, h - support.tab / 2)
-    out.append(Label(cx - 2.0, cy + 1.2, support.label_text()))
+    # 번호는 왼쪽 탭 가운데에. 가운데에 두면 절개선이 글자를 관통한다.
+    cx, cy = place(w / 4, h - support.tab / 2)
+    out.append(Label(cx - 3.0, cy + 1.2, support.label_text()))
+    return out
+
+
+def _back_prims(p: Placement, image_path: str | None) -> list[Prim]:
+    back = Backdrop(p.width - 2 * BACK_WING_DEPTH, p.height - PIECE_TAB_HEIGHT)
+    out: list[Prim] = []
+    if image_path:
+        out.append(Picture(image_path, p.x + BACK_WING_DEPTH, p.y, back.width, back.height))
+    out.append(Poly(tuple((p.x + x, p.y + y) for x, y in back.outline)))
+    for x1, y1, x2, y2 in back.cut_lines:
+        out.append(Poly(((p.x + x1, p.y + y1), (p.x + x2, p.y + y2))))
+    for x1, y1, x2, y2 in back.fold_lines:
+        out.append(Dashed(p.x + x1, p.y + y1, p.x + x2, p.y + y2))
+    out.append(Label(p.x + BACK_WING_DEPTH + 2, p.y + back.height + PIECE_TAB_HEIGHT / 2, p.label))
     return out
 
 
@@ -135,6 +155,8 @@ def build_drawing(
             continue
         if p.kind == "support":
             prims.extend(_support_prims(p, by_id[p.item_id]))
+        elif p.kind == "back":
+            prims.extend(_back_prims(p, images.get(p.item_id)))
         else:
             prims.extend(_piece_prims(p, images.get(p.item_id), tab_height))
     return prims

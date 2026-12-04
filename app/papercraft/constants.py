@@ -14,6 +14,9 @@ LAYER_MAX_HEIGHT = (PRINTABLE[1] - GUTTER) / 2 - PIECE_TAB_HEIGHT  # 122mm
 SCENE_WIDTH = min(PRINTABLE[0], LAYER_MAX_HEIGHT * 4 / 3)  # 약 162.67mm
 BASE_PLATE = (SCENE_WIDTH, SCENE_WIDTH * 9 / 21)
 
+BACK_WING_DEPTH = 18.0  # 뒤판 양쪽 날개. 전체 폭 약 198.7mm로 인쇄 영역 안에 든다.
+BACK_WING_HEIGHT_RATIO = 0.6
+
 SUPPORT_THRESHOLD = 60.0  # 이 높이를 넘는 구성품에만 지지대
 SUPPORT_HEIGHT_RATIO = 0.6  # 지지대 높이 = 구성품 높이 x 0.6 (명세의 3/5)
 SUPPORT_BASE_RATIO = 0.5  # 삼각형 한 장의 밑변 = 지지대 높이 x 0.5

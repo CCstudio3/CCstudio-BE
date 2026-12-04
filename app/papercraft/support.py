@@ -40,6 +40,17 @@ class Support:
         )
 
     @property
+    def cut_lines(self) -> tuple[tuple[float, float, float, float], ...]:
+        """실선으로 자를 절개선. 가운데 아래 탭을 좌우로 가르는 한 줄.
+
+        이게 없으면 두 삼각형을 가운데로 접을 때 밑탭이 한 장으로 이어져 있어
+        좌우로 꺾이지 않는다. 탭을 반으로 갈라야 각 삼각형의 탭이 바깥으로
+        꺾여 밑판에 붙는다.
+        """
+        mid = self.total_width / 2
+        return ((mid, self.height, mid, self.total_height),)
+
+    @property
     def outline(self) -> tuple[tuple[float, float], ...]:
         """재단선. 좌우 대칭 삼각형 두 장 + 아래 탭 두 장을 한 바퀴 돈다."""
         w, h, t = self.total_width, self.height, self.tab

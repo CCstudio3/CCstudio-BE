@@ -95,12 +95,18 @@ def _try_place(sheet: _Sheet, item: Item) -> Placement | None:
 def nest(items: list[Item], max_sheets: int = MAX_SHEETS) -> tuple[list[Placement], list[str]]:
     """(배치 결과, 못 넣은 항목 id).
 
-    큰 것부터 넣는다. 레이어 같은 큰 조각이 먼저 자리를 잡고 지지대가 틈에 끼어야
-    장수가 줄어든다. 반대로 하면 작은 것들이 종이를 흩뿌려 놓는다.
+    구성품을 전부 먼저 앉히고, 지지대는 그 뒤에 남은 여백으로 들어간다. 명세가
+    말한 "남은 여백에 지지대를 끼운다"가 이 순서다. 섞어서 크기순으로만 넣으면
+    큰 지지대가 둘째 장의 앞자리를 차지하고 구성품이 셋째 장으로 밀려난다.
+
+    각 묶음 안에서는 큰 것부터 넣는다. 작은 것부터 넣으면 종이를 흩뿌려 놓는다.
     """
-    ordered = sorted(
-        items, key=lambda it: max(it.width, it.height) * it.width * it.height, reverse=True
-    )
+
+    def order(it: Item) -> tuple[int, float]:
+        bulk = max(it.width, it.height) * it.width * it.height
+        return (1 if it.kind == "support" else 0, -bulk)
+
+    ordered = sorted(items, key=order)
     sheets: list[_Sheet] = [_new_sheet(0)]
     placements: list[Placement] = []
     leftover: list[str] = []

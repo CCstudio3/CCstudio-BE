@@ -88,10 +88,10 @@ def test_two_full_size_layers_and_tabs_fit_one_a4_without_distorting_ratio():
     sheet = plan(
         [
             Piece(1, 1, SCENE_WIDTH, LAYER_MAX_HEIGHT),
-            Piece(2, 2, SCENE_WIDTH, LAYER_MAX_HEIGHT),
+            Piece(2, 2, SCENE_WIDTH, LAYER_MAX_HEIGHT, role="back"),
         ]
     )
-    layers = [p for p in sheet.placements if p.kind == "piece"]
+    layers = [p for p in sheet.placements if p.kind in {"piece", "back"}]
     assert len(layers) == 2
     assert layers[0].sheet == layers[1].sheet == 0
     assert SCENE_WIDTH / LAYER_MAX_HEIGHT == pytest.approx(4 / 3)
