@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360" role="img" aria-labelledby="title">
+  <title id="title">Style guide illustration: ghibli</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#dce9dc"/><stop offset="1" stop-color="#faf6e8"/></linearGradient>
+    <linearGradient id="grass" x2="0" y2="1"><stop stop-color="#a9bc92"/><stop offset="1" stop-color="#7c9a75"/></linearGradient>
+  </defs>
+  <rect width="480" height="360" rx="20" fill="url(#sky)"/>
+  <circle cx="370" cy="70" r="31" fill="#f9d69a" opacity=".85"/>
+  <path d="M0 213Q92 130 190 194T480 184V360H0Z" fill="#a9bc92"/>
+  <path d="M0 268Q120 198 248 249T480 229V360H0Z" fill="url(#grass)"/>
+  <g stroke="#48624c" stroke-width="1.5" stroke-linejoin="round">
+    <path d="M291 211V132H394V230" fill="#f0dfb9"/>
+    <path d="M278 137L341 85L407 137Z" fill="#ac715e"/>
+    <path d="M332 219V171H359V223" fill="#9a7657"/>
+    <rect x="302" y="158" width="18" height="22" rx="2" fill="#c9e3dc"/>
+    <rect x="370" y="158" width="17" height="22" rx="2" fill="#c9e3dc"/>
+    <path d="M73 259L82 110H96L106 260" fill="#947552"/>
+    <path d="M39 153Q22 112 59 94Q45 57 83 45Q113 36 133 71Q168 70 172 105Q186 143 149 155Q147 190 113 187Q65 199 39 153Z" fill="#547757"/>
+    <path d="M169 289V236Q183 220 198 237L205 288" fill="#d99779"/>
+    <path d="M202 288L211 237Q227 222 242 238L251 290" fill="#799db2"/>
+    <ellipse cx="184" cy="218" rx="13" ry="16" fill="#ecc4a3"/>
+    <ellipse cx="227" cy="219" rx="13" ry="16" fill="#ecc4a3"/>
+    <path d="M170 215Q168 192 188 199Q202 201 198 217" fill="#654f43"/>
+    <path d="M213 217Q212 195 231 202Q244 204 241 219" fill="#654f43"/>
+    <path d="M175 288L174 313M194 288L195 313M216 289L216 313M237 289L239 313" fill="none" stroke-width="7"/>
+    <path d="M199 252L209 254" fill="none" stroke="#ecc4a3" stroke-width="8"/>
+  </g>
+  <g fill="#f4d6a1"><circle cx="43" cy="301" r="4"/><circle cx="315" cy="304" r="3"/><circle cx="349" cy="280" r="4"/><circle cx="410" cy="315" r="4"/><circle cx="121" cy="319" r="3"/></g>
+</svg>
