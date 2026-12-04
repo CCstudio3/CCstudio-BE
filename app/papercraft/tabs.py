@@ -23,4 +23,9 @@ def attach_tab(piece_base_width: float, height: float = PIECE_TAB_HEIGHT) -> Tab
 
 def with_tab(width_mm: float, height_mm: float) -> tuple[float, float]:
     """탭을 붙인 뒤의 전체 크기. 배치는 이 크기로 한다."""
-    return width_mm, height_mm + PIECE_TAB_HEIGHT
+    return width_mm, height_mm + tab_height_for(height_mm)
+
+
+def tab_height_for(art_height_mm: float) -> float:
+    """큰 구성품은 20mm, 작은 구성품은 비례 축소하되 접기 쉬운 8mm를 남긴다."""
+    return min(PIECE_TAB_HEIGHT, max(8.0, round(art_height_mm * 0.35, 1)))

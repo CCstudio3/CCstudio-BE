@@ -1,7 +1,7 @@
 """A4에 배치한다. 남은 여백에 지지대를 끼운다.
 
-직사각형 빈 공간을 큰 것부터 찾아 넣는 단순한 그리디(free-rect best-fit)로 충분하다.
-최적화할 일이 아니다. 손님은 종이 3장 안에 들어가기만 하면 된다.
+MaxRects로 큰 빈 영역을 보존하며, 구성품을 먼저 놓고 지지대를 여백에 끼운다.
+실제 재단 크기와 간격을 유지하면서 불필요한 추가 페이지를 줄인다.
 """
 
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ class Item:
     kind: str = "piece"  # piece | support
     label: str = ""
     rotatable: bool = True
+    tab_height: float = 20.0
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class Placement:
     rotated: bool = False
     kind: str = "piece"
     label: str = ""
+    tab_height: float = 20.0
 
 
 @dataclass
@@ -49,27 +51,46 @@ def free_rects(sheet: _Sheet) -> list[tuple[float, float, float, float]]:
     return sorted(sheet.free, key=lambda r: r[2] * r[3], reverse=True)
 
 
-def _split(rect: tuple[float, float, float, float], w: float, h: float) -> list[tuple]:
-    """쓴 만큼 떼어내고 오른쪽·아래 두 조각을 남긴다. 사이에 GUTTER를 둔다."""
-    rx, ry, rw, rh = rect
-    out = []
-    right_w = rw - w - GUTTER
-    if right_w > 0:
-        out.append((rx + w + GUTTER, ry, right_w, h))
-    bottom_h = rh - h - GUTTER
-    if bottom_h > 0:
-        out.append((rx, ry + h + GUTTER, rw, bottom_h))
-    return out
+def _occupy(sheet: _Sheet, used: tuple[float, float, float, float]) -> None:
+    """겹치는 모든 빈 직사각형을 자르고, 최대 빈 영역을 보존한다(MaxRects)."""
+    ux, uy, uw, uh = used
+    left, top, right, bottom = ux - GUTTER, uy - GUTTER, ux + uw + GUTTER, uy + uh + GUTTER
+    free = []
+    for x, y, w, h in sheet.free:
+        if right <= x or left >= x + w or bottom <= y or top >= y + h:
+            free.append((x, y, w, h))
+            continue
+        if left > x:
+            free.append((x, y, left - x, h))
+        if right < x + w:
+            free.append((right, y, x + w - right, h))
+        if top > y:
+            free.append((x, y, w, top - y))
+        if bottom < y + h:
+            free.append((x, bottom, w, y + h - bottom))
+    unique = list(dict.fromkeys(free))
+    sheet.free = [
+        r
+        for r in unique
+        if not any(
+            r != s
+            and r[0] >= s[0]
+            and r[1] >= s[1]
+            and r[0] + r[2] <= s[0] + s[2] + 1e-7
+            and r[1] + r[3] <= s[1] + s[3] + 1e-7
+            for s in unique
+        )
+    ]
 
 
 def _try_place(sheet: _Sheet, item: Item) -> Placement | None:
-    """가장 알뜰하게 맞는 빈 공간을 고른다(남는 면적 최소)."""
+    """짧은 쪽의 남는 길이가 가장 작은 빈 공간을 고른다."""
     best: tuple[float, int, bool, tuple] | None = None
     for i, rect in enumerate(sheet.free):
         for rotated in (False, True) if item.rotatable else (False,):
             w, h = (item.height, item.width) if rotated else (item.width, item.height)
             if w <= rect[2] and h <= rect[3]:
-                waste = rect[2] * rect[3] - w * h
+                waste = min(rect[2] - w, rect[3] - h)
                 if best is None or waste < best[0]:
                     best = (waste, i, rotated, rect)
     if best is None:
@@ -77,8 +98,7 @@ def _try_place(sheet: _Sheet, item: Item) -> Placement | None:
 
     _, idx, rotated, rect = best
     w, h = (item.height, item.width) if rotated else (item.width, item.height)
-    sheet.free.pop(idx)
-    sheet.free.extend(_split(rect, w, h))
+    _occupy(sheet, (rect[0], rect[1], w, h))
     return Placement(
         item_id=item.id,
         sheet=sheet.index,
@@ -89,6 +109,7 @@ def _try_place(sheet: _Sheet, item: Item) -> Placement | None:
         rotated=rotated,
         kind=item.kind,
         label=item.label,
+        tab_height=item.tab_height,
     )
 
 

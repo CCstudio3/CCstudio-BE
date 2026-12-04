@@ -8,11 +8,12 @@
 PDF가 나온다. 미리보기는 SVG, 인쇄물은 PDF다.
 """
 
+import base64
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.papercraft.backdrop import Backdrop
-from app.papercraft.constants import A4, BACK_WING_DEPTH, MM_PER_INCH, PIECE_TAB_HEIGHT
+from app.papercraft.constants import A4, BACK_WING_DEPTH, PIECE_TAB_HEIGHT
 from app.papercraft.contour import outline, simplify, with_tab
 from app.papercraft.layout import SheetPlan
 from app.papercraft.measure import load_mask
@@ -49,6 +50,7 @@ class Label:
     x: float
     y: float
     text: str
+    size: float = LABEL_SIZE
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,15 @@ class Picture:
     height: float
 
 
-Prim = Poly | Dashed | Label | Picture
+@dataclass(frozen=True)
+class Glue:
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+Prim = Poly | Dashed | Label | Picture | Glue
 
 
 def _rect(x: float, y: float, w: float, h: float) -> Poly:
@@ -82,16 +92,24 @@ def _piece_prims(p: Placement, image_path: str | None, tab_height: float) -> lis
     art_h = p.height - tab_height
     out: list[Prim] = []
     if image_path:
-        out.append(Picture(path=image_path, x=p.x, y=p.y, width=p.width, height=art_h))
         mask = load_mask(image_path, max_edge=1024)
         boundary = outline(mask)
         if not boundary:
             raise ValueError("투명한 조각은 인쇄할 수 없습니다.")
         points = [(x * p.width / mask.width, y * art_h / mask.height) for x, y in boundary]
         cut, (a, b) = with_tab(points, tab_height)
+        out.append(Glue(p.x + a[0], p.y + a[1], b[0] - a[0], tab_height))
+        out.append(Picture(path=image_path, x=p.x, y=p.y, width=p.width, height=art_h))
         out.append(Poly(tuple((p.x + x, p.y + y) for x, y in simplify(cut))))
         out.append(Dashed(p.x + a[0], p.y + a[1], p.x + b[0], p.y + b[1]))
-        out.append(Label(p.x + (a[0] + b[0]) / 2, p.y + a[1] + tab_height / 2, p.label))
+        out.append(
+            Label(
+                p.x + a[0] + 0.6,
+                p.y + a[1] + tab_height / 2 + 1,
+                p.label + " GLUE",
+                size=min(2.2, max(1.6, (b[0] - a[0]) / 4)),
+            )
+        )
     else:
         out.append(_rect(p.x, p.y, p.width, p.height))
         out.append(Dashed(p.x, p.y + art_h, p.x + p.width, p.y + art_h))
@@ -111,7 +129,16 @@ def _support_prims(p: Placement, support: Support) -> list[Prim]:
             return (p.x + y, p.y + (w - x))
         return (p.x + x, p.y + y)
 
-    out: list[Prim] = [Poly(points=tuple(place(x, y) for x, y in pts))]
+    def tab_box(x1, x2):
+        corners = [place(x, y) for x in (x1, x2) for y in (support.height, support.total_height)]
+        xs, ys = [p[0] for p in corners], [p[1] for p in corners]
+        return Glue(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+    out: list[Prim] = [
+        tab_box(0, w / 2),
+        tab_box(w / 2, w),
+        Poly(points=tuple(place(x, y) for x, y in pts)),
+    ]
     for x1, y1, x2, y2 in support.cut_lines:
         ax, ay = place(x1, y1)
         bx, by = place(x2, y2)
@@ -129,6 +156,12 @@ def _support_prims(p: Placement, support: Support) -> list[Prim]:
 def _back_prims(p: Placement, image_path: str | None) -> list[Prim]:
     back = Backdrop(p.width - 2 * BACK_WING_DEPTH, p.height - PIECE_TAB_HEIGHT)
     out: list[Prim] = []
+    for x, width in (
+        (0, BACK_WING_DEPTH),
+        (BACK_WING_DEPTH, back.width),
+        (BACK_WING_DEPTH + back.width, BACK_WING_DEPTH),
+    ):
+        out.append(Glue(p.x + x, p.y + back.height, width, PIECE_TAB_HEIGHT))
     if image_path:
         out.append(Picture(image_path, p.x + BACK_WING_DEPTH, p.y, back.width, back.height))
     out.append(Poly(tuple((p.x + x, p.y + y) for x, y in back.outline)))
@@ -144,7 +177,7 @@ def build_drawing(
     plan: SheetPlan,
     sheet_index: int,
     images: dict[str, str] | None = None,
-    tab_height: float = 20.0,
+    tab_height: float | None = None,
 ) -> list[Prim]:
     """A4 한 장분의 도형 목록."""
     images = images or {}
@@ -158,7 +191,11 @@ def build_drawing(
         elif p.kind == "back":
             prims.extend(_back_prims(p, images.get(p.item_id)))
         else:
-            prims.extend(_piece_prims(p, images.get(p.item_id), tab_height))
+            prims.extend(
+                _piece_prims(
+                    p, images.get(p.item_id), p.tab_height if tab_height is None else tab_height
+                )
+            )
     return prims
 
 
@@ -170,6 +207,10 @@ def to_svg(prims: list[Prim], size: tuple[float, float] = A4) -> str:
         f'xmlns:xlink="http://www.w3.org/1999/xlink" '
         f'width="{w}mm" height="{h}mm" viewBox="0 0 {w} {h}">',
         f'<rect width="{w}" height="{h}" fill="#ffffff"/>',
+        '<defs><pattern id="glue" width="3" height="3" patternUnits="userSpaceOnUse">'
+        '<rect width="3" height="3" fill="#f5f5f5"/>'
+        '<path d="M0 3 L3 0" stroke="#bbbbbb" stroke-width="0.12"/>'
+        "</pattern></defs>",
     ]
     for prim in prims:
         if isinstance(prim, Poly):
@@ -187,13 +228,19 @@ def to_svg(prims: list[Prim], size: tuple[float, float] = A4) -> str:
         elif isinstance(prim, Label):
             parts.append(
                 f'<text x="{prim.x:.2f}" y="{prim.y:.2f}" '
-                f'font-size="{LABEL_SIZE}" fill="{LABEL_COLOR}">{prim.text}</text>'
+                f'font-size="{prim.size}" fill="{LABEL_COLOR}">{prim.text}</text>'
             )
         elif isinstance(prim, Picture):
+            payload = base64.b64encode(Path(prim.path).read_bytes()).decode("ascii")
             parts.append(
-                f'<image xlink:href="{Path(prim.path).as_uri()}" '
+                f'<image xlink:href="data:image/png;base64,{payload}" '
                 f'x="{prim.x:.2f}" y="{prim.y:.2f}" '
                 f'width="{prim.width:.2f}" height="{prim.height:.2f}"/>'
+            )
+        elif isinstance(prim, Glue):
+            parts.append(
+                f'<rect x="{prim.x:.2f}" y="{prim.y:.2f}" '
+                f'width="{prim.width:.2f}" height="{prim.height:.2f}" fill="url(#glue)"/>'
             )
     parts.append("</svg>")
     return "\n".join(parts)
@@ -236,7 +283,7 @@ def to_pdf(sheets: list[list[Prim]], out_path: Path, size: tuple[float, float] =
                 c.setDash()
             elif isinstance(prim, Label):
                 c.setFillColor(HexColor(LABEL_COLOR))
-                c.setFont("Helvetica", LABEL_SIZE * MM / MM_PER_INCH * MM_PER_INCH)
+                c.setFont("Helvetica", prim.size * MM)
                 c.drawString(prim.x * MM, flip(prim.y), prim.text)
             elif isinstance(prim, Picture):
                 c.drawImage(
@@ -248,6 +295,35 @@ def to_pdf(sheets: list[list[Prim]], out_path: Path, size: tuple[float, float] =
                     mask="auto",
                     preserveAspectRatio=False,
                 )
+            elif isinstance(prim, Glue):
+                c.saveState()
+                c.setFillColor(HexColor("#f5f5f5"))
+                c.rect(
+                    prim.x * MM,
+                    flip(prim.y + prim.height),
+                    prim.width * MM,
+                    prim.height * MM,
+                    stroke=0,
+                    fill=1,
+                )
+                clip = c.beginPath()
+                clip.rect(
+                    prim.x * MM, flip(prim.y + prim.height), prim.width * MM, prim.height * MM
+                )
+                c.clipPath(clip, stroke=0, fill=0)
+                c.setStrokeColor(HexColor("#bbbbbb"))
+                c.setLineWidth(0.12 * MM)
+                c.setDash()
+                offset = -prim.height
+                while offset < prim.width:
+                    c.line(
+                        (prim.x + offset) * MM,
+                        flip(prim.y + prim.height),
+                        (prim.x + offset + prim.height) * MM,
+                        flip(prim.y),
+                    )
+                    offset += 3
+                c.restoreState()
         c.showPage()
 
     c.save()

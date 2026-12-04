@@ -87,29 +87,48 @@ def simplify(points: list[Point], tolerance: float = 0.15) -> list[Point]:
 
 
 def with_tab(points: list[Point], height: float) -> tuple[list[Point], tuple[Point, Point]]:
-    """실루엣의 최하단 접점 사이를 탭으로 연결한다. 위쪽 윤곽은 그대로 둔다."""
-    ring = points[:-1]
+    """아래 2mm 이내의 접촉부를 넓혀 탭을 잇는다. 원래 그림을 자르지 않는다."""
+    ring = points[:-1] if points[0] == points[-1] else points[:]
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1], strict=True))
+    if area < 0:
+        ring.reverse()
     bottom = max(y for _, y in ring)
-    contacts = [i for i, (_, y) in enumerate(ring) if y == bottom]
-    left = min(contacts, key=lambda i: ring[i][0])
-    right = max(contacts, key=lambda i: ring[i][0])
+    top = min(y for _, y in ring)
+    band_y = bottom - min(2.0, (bottom - top) * 0.08)
+    clipped: list[Point] = []
+    lower: list[Point] = []
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        if a[1] >= band_y:
+            lower.append(a)
+        inside_a, inside_b = a[1] <= band_y, b[1] <= band_y
+        if inside_a:
+            clipped.append(a)
+        if inside_a != inside_b:
+            x = a[0] + (b[0] - a[0]) * (band_y - a[1]) / (b[1] - a[1])
+            crossing = (x, band_y)
+            clipped.append(crossing)
+            lower.append(crossing)
+    contacts = [i for i, (_, y) in enumerate(clipped) if abs(y - band_y) < 1e-7]
+    left = min(contacts, key=lambda i: clipped[i][0])
+    right = max(contacts, key=lambda i: clipped[i][0])
     arc = []
     i = left
     while True:
-        arc.append(ring[i])
-        if i == right:
+        arc.append(clipped[i])
+        if i == right and len(arc) > 1:
             break
-        i = (i + 1) % len(ring)
-    a, b = ring[left], ring[right]
+        i = (i + 1) % len(clipped)
+    a, b = clipped[left], clipped[right]
     min_x, max_x = min(x for x, _ in ring), max(x for x, _ in ring)
-    width = max(b[0] - a[0], min(8.0, max_x - min_x))
-    tab_left = max(min_x, min((a[0] + b[0] - width) / 2, max_x - width))
+    lower_left, lower_right = min(x for x, _ in lower), max(x for x, _ in lower)
+    width = max(lower_right - lower_left, min(8.0, max_x - min_x))
+    tab_left = max(min_x, min((lower_left + lower_right - width) / 2, max_x - width))
     tab_right = tab_left + width
     fold = ((tab_left, bottom), (tab_right, bottom))
     return arc + [
-        (tab_right, bottom),
+        (tab_right, band_y),
         (tab_right, bottom + height),
         (tab_left, bottom + height),
-        (tab_left, bottom),
+        (tab_left, band_y),
         a,
     ], fold

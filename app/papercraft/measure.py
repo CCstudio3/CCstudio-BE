@@ -134,6 +134,7 @@ def _component_data(mask: Mask, min_area: int = 1):
             if not lab:
                 continue
             root = find(lab)
+            labels[y][x] = root
             box = boxes.get(root)
             if box is None:
                 boxes[root] = [x, y, x, y]
@@ -152,7 +153,7 @@ def _component_data(mask: Mask, min_area: int = 1):
         if areas[root] >= min_area
     }
     # 왼쪽에서 오른쪽으로. 손님이 도면 번호를 그림과 맞추기 쉽다.
-    return sorted(out, key=lambda b: (b.x, b.y)), out
+    return sorted(out, key=lambda b: (b.x, b.y)), out, labels
 
 
 def px_to_mm(value_px: float, image_width_px: int, scene_width_mm: float = SCENE_WIDTH) -> float:
@@ -173,13 +174,14 @@ def crop_pieces(
     도면에는 레이어 전체가 아니라 잘라낸 조각이 들어가야 한다. 레이어째로 앉히면
     투명한 여백까지 재단선 안에 들어와 손님이 빈 종이를 오리게 된다.
     """
-    from PIL import Image, ImageChops, ImageDraw
+    from PIL import Image, ImageChops, ImageFilter
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     measured = measure_pieces(path, scene_width_mm)
-    _, seeds = _component_data(load_mask(path))
+    mask = load_mask(path)
+    _, seeds, labels = _component_data(mask)
     with Image.open(path) as im:
         im = im.convert("RGBA")
         full_w, full_h = im.size
@@ -187,35 +189,43 @@ def crop_pieces(
             box = piece["bbox_px"]
             sx = full_w / piece["image_width_px"]
             sy = full_h / piece["image_height_px"]
-            left, top = int(box.x * sx), int(box.y * sy)
+            bx, by = max(0, box.x - 1), max(0, box.y - 1)
+            br, bb = min(mask.width, box.right + 1), min(mask.height, box.bottom + 1)
+            left, top = int(bx * sx), int(by * sy)
             crop = im.crop(
                 (
                     left,
                     top,
-                    min(full_w, int(box.right * sx) + 1),
-                    min(full_h, int(box.bottom * sy) + 1),
+                    min(full_w, int(br * sx)),
+                    min(full_h, int(bb * sy)),
                 )
             )
             # A bounding box can enclose a different object (e.g. a pot between arms).
             # Keep only this connected component, without copying the other object twice.
             alpha = crop.getchannel("A")
-            binary = alpha.point(lambda a: 255 if a >= ALPHA_THRESHOLD else 0)
             seed_x, seed_y = seeds[box]
-            cx = min(crop.width - 1, int((seed_x + 0.5) * sx) - left)
-            cy = min(crop.height - 1, int((seed_y + 0.5) * sy) - top)
-            radius = max(2, int(max(sx, sy)) + 1)
-            candidates = [
-                (x, y)
-                for y in range(max(0, cy - radius), min(crop.height, cy + radius + 1))
-                for x in range(max(0, cx - radius), min(crop.width, cx + radius + 1))
-                if binary.getpixel((x, y)) == 255
-            ]
-            if not candidates:
-                raise ValueError("구성품의 연결 영역을 찾을 수 없습니다.")
-            seed = min(candidates, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
-            ImageDraw.floodfill(binary, seed, 128)
-            selected = binary.point(lambda a: 255 if a == 128 else 0)
+            label = labels[seed_y][seed_x]
+            membership = bytes(
+                255 if labels[y][x] == label else 0 for y in range(by, bb) for x in range(bx, br)
+            )
+            selected = Image.frombytes("L", (br - bx, bb - by), membership)
+            selected = selected.resize(crop.size, Image.Resampling.NEAREST)
+            # Keep the full-resolution contour and near-touching parts of one measured
+            # assembly; a second full-resolution flood fill could discard its right half.
+            radius = max(1, int(max(sx, sy)))
+            selected = selected.filter(ImageFilter.MaxFilter(2 * radius + 1))
             crop.putalpha(ImageChops.multiply(alpha, selected))
+            tight = crop.getchannel("A").getbbox()
+            if tight is None:
+                raise ValueError("구성품의 연결 영역을 찾을 수 없습니다.")
+            crop = crop.crop(tight)
+            ratio = scene_width_mm / full_w
+            piece.update(
+                width_mm=crop.width * ratio,
+                height_mm=crop.height * ratio,
+                x_mm=(left + tight[0]) * ratio,
+                y_mm=(top + tight[1]) * ratio,
+            )
             dest = out / f"{prefix}_{i:02d}.png"
             crop.save(dest)
             piece["crop_path"] = str(dest)

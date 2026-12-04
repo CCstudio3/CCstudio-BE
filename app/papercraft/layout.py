@@ -11,7 +11,7 @@ from app.papercraft.backdrop import Backdrop
 from app.papercraft.constants import SUPPORT_SHRINK, TARGET_SHEETS
 from app.papercraft.nesting import Item, Placement, nest, sheet_count
 from app.papercraft.support import Support, build_support, needs_support
-from app.papercraft.tabs import with_tab
+from app.papercraft.tabs import tab_height_for, with_tab
 
 
 class LayoutError(ValueError):
@@ -69,6 +69,7 @@ def _items(pieces: list[Piece], supports: list[Support]) -> list[Item]:
                 label=p.label or str(p.no),
                 # 레이어 그림은 돌려 찍으면 안 된다. 손님이 보는 방향이 있다.
                 rotatable=False,
+                tab_height=20.0 if p.role == "back" else tab_height_for(p.height_mm),
             )
         )
     for s in supports:
