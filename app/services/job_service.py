@@ -121,9 +121,11 @@ def fail(db, job_id: str, exc: Exception) -> None:
             elif job.kind == "final":
                 sess.state = "blueprinting"
         code = exc.code.value if isinstance(exc, DomainError) else "INTERNAL_ERROR"
+        message = exc.message if isinstance(exc, DomainError) else None
         if isinstance(exc, LayoutError):
             code = "LAYOUT_FAILED"
-        job_crud.set_failed(db, job_id, code)
+            message = str(exc)
+        job_crud.set_failed(db, job_id, code, message=message)
 
 
 @contextmanager

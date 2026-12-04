@@ -84,12 +84,13 @@ def set_succeeded(db: DbSession, job_id: str, result: dict) -> None:
     db.flush()
 
 
-def set_failed(db: DbSession, job_id: str, error_code: str) -> None:
+def set_failed(db: DbSession, job_id: str, error_code: str, message: str | None = None) -> None:
     job = db.get(Job, job_id)
     if job is None:
         return
     job.status = "failed"
     job.error_code = error_code
+    job.result_json = json.dumps({"failureMessage": message}, ensure_ascii=False)
     _clear_active(db, job)
     db.flush()
 
@@ -124,3 +125,11 @@ def result_hint(db: DbSession, job_id: str) -> dict:
     if job is None or not job.result_json:
         return {}
     return json.loads(job.result_json)
+
+
+def failure_message(job: Job) -> str | None:
+    if job.status != "failed" or not job.result_json:
+        return None
+    data = json.loads(job.result_json)
+    value = data.get("failureMessage") if isinstance(data, dict) else None
+    return value if isinstance(value, str) else None

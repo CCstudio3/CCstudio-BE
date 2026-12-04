@@ -32,9 +32,18 @@ def get_job(
 
     error = None
     if job.error_code:
+        message = job_crud.failure_message(job) or MESSAGES.get(
+            job.error_code, "생성에 실패했습니다."
+        )
+        if (
+            job.error_code in {"UPSTREAM_FAILED", "LAYOUT_FAILED"}
+            and job.kind in {"draft", "blueprint"}
+            and "차감되지" not in message
+        ):
+            message += " 기회는 차감되지 않았어요."
         error = JobError(
             code=job.error_code,
-            message=MESSAGES.get(job.error_code, "생성에 실패했습니다."),
+            message=message,
         )
 
     return JobStatus(
