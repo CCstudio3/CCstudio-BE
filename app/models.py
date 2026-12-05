@@ -77,6 +77,7 @@ class Draft(Base):
     orientation: Mapped[str] = mapped_column(
         String(16), default="landscape", server_default="landscape"
     )
+    context_json: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 

@@ -45,6 +45,7 @@ def create(
     thumb_path: str,
     orientation: str = "landscape",
     art_style: str | None = None,
+    context_json: str | None = None,
 ) -> Draft:
     row = Draft(
         id=new_id("drf"),
@@ -54,6 +55,7 @@ def create(
         image_path=image_path,
         thumb_path=thumb_path,
         art_style=art_style,
+        context_json=context_json,
         orientation=orientation,
     )
     db.add(row)
