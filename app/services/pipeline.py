@@ -11,7 +11,13 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.papercraft import validate
-from app.papercraft.constants import scene_dimensions
+from app.papercraft.constants import (
+    MIN_PIECE_MM,
+    MM_PER_INCH,
+    PANEL_DPI,
+    panel_dimensions,
+    scene_dimensions,
+)
 from app.papercraft.layout import LayoutError, Piece
 from app.papercraft.measure import crop_pieces
 from app.papercraft.validate import require_layers
@@ -83,36 +89,66 @@ def measure_layer(
     index: int,
     role: str = "mid",
     orientation: str = "landscape",
+    min_piece_mm: float = MIN_PIECE_MM,
 ) -> list[dict]:
     """레이어 PNG → 오릴 조각 목록. 잘라낸 PNG도 같이 쓴다.
 
     돌려주는 dict는 JSON으로 바로 저장할 수 있게 BBox 객체를 빼고 숫자만 남긴다.
     """
     out_dir = storage_path(f"{session_id}/blueprints/{blueprint_id}/pieces")
-    from PIL import Image
+    from PIL import Image, ImageOps
 
-    width, height, base = scene_dimensions(orientation)
+    width, height, _base = scene_dimensions(orientation)
     with Image.open(storage_path(layer_rel)) as im:
-        if role == "base":
+        if role in {"base", "back"}:
+            shape = validate.inspect(
+                str(storage_path(layer_rel)), orientation=orientation, role=role
+            )
+            if not shape.piece_count:
+                return []
+            # Never join broken panels or hide holes by fitting them to a rectangle.
+            # Keep the original mask for the service's structural validation.
+            valid_panel = shape.piece_count == 1 and shape.fill >= 0.9
+        else:
+            valid_panel = False
+        if valid_panel:
             im = im.convert("RGBA")
             bounds = im.getchannel("A").point(lambda a: 255 if a >= 16 else 0).getbbox()
             if bounds is None:
                 return []
             out_dir.mkdir(parents=True, exist_ok=True)
             crop = out_dir / f"L{index}_01.png"
-            im.crop(bounds).save(crop)
+            panel_width, panel_height = panel_dimensions(role, orientation)
+            pixels = (
+                round(panel_width * PANEL_DPI / MM_PER_INCH),
+                round(panel_height * PANEL_DPI / MM_PER_INCH),
+            )
+            # Background-only panels fill their fixed rectangle without stretching.
+            # Keep the wall's bottom edge and the floor's top edge at their shared seam.
+            panel = ImageOps.fit(
+                im.crop(bounds),
+                pixels,
+                method=Image.Resampling.LANCZOS,
+                centering=(0.5, 1.0 if role == "back" else 0.0),
+            )
+            panel.save(crop, dpi=(PANEL_DPI, PANEL_DPI))
             return [
                 {
-                    "widthMm": base[0],
-                    "heightMm": base[1],
+                    "widthMm": panel_width,
+                    "heightMm": panel_height,
                     "xMm": 0.0,
                     "yMm": 0.0,
-                    "cropPath": str(crop.relative_to(settings.storage_dir)),
+                    "cropPath": crop.relative_to(settings.storage_dir).as_posix(),
                 }
             ]
         scene_width = min(width, height * im.width / im.height)
+        canvas_height = scene_width * im.height / im.width
     measured = crop_pieces(
-        str(storage_path(layer_rel)), str(out_dir), f"L{index}", scene_width_mm=scene_width
+        str(storage_path(layer_rel)),
+        str(out_dir),
+        f"L{index}",
+        scene_width_mm=scene_width,
+        min_piece_mm=min_piece_mm,
     )
 
     root = settings.storage_dir
@@ -126,9 +162,24 @@ def measure_layer(
                 "xMm": round(m["x_mm"], 2),
                 "yMm": round(m["y_mm"], 2),
                 "cropPath": str(crop.relative_to(root)),
+                "sourceBounds": {
+                    "x": m["x_mm"] / scene_width,
+                    "y": m["y_mm"] / canvas_height,
+                    "width": m["width_mm"] / scene_width,
+                    "height": m["height_mm"] / canvas_height,
+                },
             }
         )
     return cleaned
+
+
+def layer_preview_path(layer) -> str:
+    """판 미리보기도 실제 인쇄 크기로 맞춘 그림을 사용한다."""
+    if layer.role in {"base", "back"}:
+        pieces = json.loads(layer.pieces_json or "[]")
+        if len(pieces) == 1 and pieces[0].get("cropPath"):
+            return pieces[0]["cropPath"].replace("\\", "/")
+    return layer.image_path
 
 
 def pieces_from_layers(layers: list[dict]) -> tuple[list[Piece], dict[str, str]]:

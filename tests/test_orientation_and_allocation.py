@@ -121,6 +121,7 @@ def test_missing_objects_are_retried_then_failed_without_charging(
             return fake_ai.review_layer(*args, **kwargs)
         return LayerReview(
             missing_ids=["1-2"] if persistent or len(calls) == 1 else [],
+            resized_ids=[],
             split_person_ids=[],
             merged_person_ids=[],
             unexpected_content=[],
@@ -173,6 +174,7 @@ def test_split_person_is_retried_even_if_total_component_count_matches(
         return LayerReview(
             missing_ids=[],
             split_person_ids=["1-0"] if len(count) == 1 else [],
+            resized_ids=[],
             merged_person_ids=[],
             unexpected_content=[],
         )
@@ -210,7 +212,13 @@ def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, m
         ground_boundary="horizon",
         ground_boundary_y=0.65,
         objects=[
-            {"id": "p1", "kind": "person", "description": "person holding phone", "layer_index": 1}
+            {
+                "id": "p1",
+                "kind": "person",
+                "description": "person holding phone",
+                "layer_index": 1,
+                "bounds": {"x": 0.2, "y": 0.1, "width": 0.3, "height": 0.7},
+            }
         ],
     )
     calls = []
@@ -219,6 +227,7 @@ def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, m
         "split_person_ids": [],
         "merged_person_ids": [],
         "unexpected_content": [],
+        "resized_ids": [],
     }
 
     def create(**kwargs):
@@ -264,8 +273,20 @@ def test_scene_planner_uses_vision_and_rejects_incomplete_allocation(tmp_path, m
         "ground_boundary": "horizon at 60%",
         "ground_boundary_y": 0.6,
         "objects": [
-            {"id": "person-1", "kind": "person", "description": "woman in red", "layer_index": 1},
-            {"id": "plant-1", "kind": "object", "description": "potted plant", "layer_index": 2},
+            {
+                "id": "person-1",
+                "kind": "person",
+                "description": "woman in red",
+                "layer_index": 1,
+                "bounds": {"x": 0.2, "y": 0.1, "width": 0.3, "height": 0.7},
+            },
+            {
+                "id": "plant-1",
+                "kind": "object",
+                "description": "potted plant",
+                "layer_index": 2,
+                "bounds": {"x": 0.6, "y": 0.3, "width": 0.2, "height": 0.5},
+            },
         ],
     }
 

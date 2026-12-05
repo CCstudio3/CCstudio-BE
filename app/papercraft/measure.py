@@ -168,6 +168,7 @@ def crop_pieces(
     out_dir: str,
     prefix: str,
     scene_width_mm: float = SCENE_WIDTH,
+    min_piece_mm: float = MIN_PIECE_MM,
 ) -> list[dict]:
     """레이어 PNG → 덩어리별로 잘라낸 PNG + mm 치수.
 
@@ -179,7 +180,7 @@ def crop_pieces(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    measured = measure_pieces(path, scene_width_mm)
+    measured = measure_pieces(path, scene_width_mm, min_piece_mm)
     mask = load_mask(path)
     _, seeds, labels = _component_data(mask)
     with Image.open(path) as im:
@@ -232,22 +233,25 @@ def crop_pieces(
     return measured
 
 
-def measure_pieces(path: str, scene_width_mm: float = SCENE_WIDTH) -> list[dict]:
+def measure_pieces(
+    path: str, scene_width_mm: float = SCENE_WIDTH, min_piece_mm: float = MIN_PIECE_MM
+) -> list[dict]:
     """레이어 PNG 한 장 → 오릴 덩어리 목록. 각 항목은 mm 단위 bbox.
 
-    MIN_PIECE_MM보다 작은 조각은 버린다. 모델이 남긴 먼지를 종이로 오릴 수는 없다.
+    기본적으로 MIN_PIECE_MM보다 작은 조각은 버린다. 시안 배율 보정 전에는
+    임시 mm 치수로 구성품을 버리지 않도록 호출자가 노이즈 기준을 낮출 수 있다.
     """
     from PIL import Image
 
     mask = load_mask(path)
     with Image.open(path) as im:
         scene_height_mm = scene_width_mm * im.height / im.width
-    min_side_px = max(1, int(MIN_PIECE_MM * mask.width / scene_width_mm))
+    min_side_px = max(1, int(min_piece_mm * mask.width / scene_width_mm))
     out = []
     for box in components(mask, min_area=min_side_px * min_side_px):
         width_mm = px_to_mm(box.width, mask.width, scene_width_mm)
         height_mm = box.height * scene_height_mm / mask.height
-        if width_mm < MIN_PIECE_MM or height_mm < MIN_PIECE_MM:
+        if width_mm < min_piece_mm or height_mm < min_piece_mm:
             continue
         out.append(
             {

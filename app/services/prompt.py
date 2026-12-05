@@ -14,11 +14,36 @@ from typing import Any
 
 import yaml
 
-from app.papercraft.constants import scene_dimensions
+from app.papercraft.constants import PANEL_SIZE_POLICY, scene_dimensions
 from app.services.scene_plan import PLAN_POLICY
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
 STYLE_POLICY = "distinct-rendering-v1"
+EDIT_POLICY = "cumulative-image-edits-v1"
+
+
+def edit_contract(history: list[str], request: str) -> str:
+    """Keep prior decisions explicit and give a later change narrow precedence."""
+    parts = [
+        "EDIT THE EXISTING IMAGE; do not restart or redesign the scene.",
+        "Preserve every earlier accepted change, subject identity, pose, clothes, "
+        "object inventory, composition, relative scale, visual style, palette and "
+        "lighting except the specific attributes explicitly changed below.",
+    ]
+    if history:
+        parts += [
+            "Previously accepted requests, in chronological order:",
+            *[f"{i}. {note}" for i, note in enumerate(history, 1)],
+        ]
+    parts += [
+        f"CURRENT requested change ONLY: {request}",
+        "If requests conflict, the CURRENT request overrides ONLY that conflicting "
+        "attribute. Apply the history chronologically: a later accepted request "
+        "overrides an earlier request or initial scene description ONLY for the same "
+        "attribute. Keep all other previous decisions. Do not undo unrelated changes. "
+        "The paper construction and transparency constraints still apply.",
+    ]
+    return "\n".join(parts)
 
 
 @lru_cache
@@ -44,6 +69,11 @@ def craft_brief(orientation: str = "landscape") -> str:
         f"\n\nPrinted artwork envelope: at most {width:.1f}mm wide by "
         f"{height:.1f}mm tall before the glue tab. "
         f"The horizontal base is {base[0]:.1f} by {base[1]:.1f}mm (21:9)."
+        f" The backdrop body is a FIXED {width:.1f} by {height:.1f}mm rectangle, "
+        "excluding server-added wings and glue tabs. The base and backdrop have "
+        "the same fixed width. The server fits their artwork to these exact print "
+        "sizes before sheet layout; keep important background features away from "
+        "outer edges so fitting does not remove them."
     )
 
 
@@ -57,6 +87,8 @@ def build_draft_prompt(
     extra_request_en: str,
     layer_count: int,
     orientation: str = "landscape",
+    previous_requests: list[str] | None = None,
+    revision: bool = False,
 ) -> str:
     """시안용. 순서 고정."""
     parts = [
@@ -64,10 +96,16 @@ def build_draft_prompt(
         craft_brief(orientation),
         "Selected visual style (apply to EVERY person, prop and background):\n"
         + style_prompt(art_style),
-        "If a reference image is supplied, use it for identity, pose, clothing and scene "
-        "content. Redraw the entire scene in the selected visual style; do not retain "
-        "a different rendering medium from the reference. Output scene artwork, "
-        "not a photograph of an assembled paper model.",
+        (
+            "The input image is the CURRENT accepted draft to edit, already in the selected "
+            "visual style. Keep its complete scene and previous changes; do not recreate it "
+            "from the original photograph."
+            if revision
+            else "If a reference image is supplied, use it for identity, pose, clothing and scene "
+            "content. Redraw the entire scene in the selected visual style; do not retain "
+            "a different rendering medium from the reference. Output scene artwork, "
+            "not a photograph of an assembled paper model."
+        ),
     ]
     ratio = "3:4 portrait" if orientation == "portrait" else "4:3 landscape"
     parts.append(f"Use a {ratio} composition. Do not rotate the reference photograph.")
@@ -82,7 +120,7 @@ def build_draft_prompt(
     )
     if decoration_en:
         parts.append(f"Scene details: {decoration_en}")
-    if extra_request_en:
+    if extra_request_en and not revision:
         parts.append(f"Additional request: {extra_request_en}")
     parts.append(
         f"Plan exactly {layer_count} standing layers, EXCLUDING the separate ground base: "
@@ -90,6 +128,8 @@ def build_draft_prompt(
         "distant backdrop. Make the ground/backdrop boundary clear. "
         "Keep all scene objects even when several share a depth group."
     )
+    if revision:
+        parts.append(edit_contract(previous_requests or [], extra_request_en))
     return "\n\n".join(p for p in parts if p)
 
 
@@ -112,12 +152,19 @@ def draft_hash(
     layer_count: int,
     include_extra_request: bool,
     orientation: str = "landscape",
+    source_draft_id: str | None = None,
+    edit_history: str = "",
 ) -> str:
     """요구사항 13번. 1차/2차 구분이 해시에 들어가야 한다.
 
     includeExtraRequest가 false면 추가 요청 문구는 해시에서 아예 빠진다. 저장은
     되어 있지만 프롬프트에 안 들어가므로, 그 값이 바뀌었다고 중복이 깨지면 안 된다.
     """
+    revision_parts = (
+        {"edit_policy": EDIT_POLICY, "source_draft": source_draft_id, "edit_history": edit_history}
+        if source_draft_id
+        else {}
+    )
     return input_hash(
         kind="draft",
         policy=PLAN_POLICY,
@@ -129,6 +176,7 @@ def draft_hash(
         decoration=decoration,
         extra=extra_request if include_extra_request else "",
         layers=layer_count,
+        **revision_parts,
     )
 
 
@@ -143,6 +191,8 @@ def blueprint_hash(
         kind="blueprint",
         backdrop_policy=PLAN_POLICY,
         style_policy=STYLE_POLICY,
+        edit_policy=EDIT_POLICY,
+        panel_policy=PANEL_SIZE_POLICY,
         draft=draft_id,
         layers=layer_count,
         target="all" if target_layer is None else target_layer,
@@ -151,12 +201,17 @@ def blueprint_hash(
     )
 
 
-def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> str:
+def layer_hash(
+    draft_id: str, layer_index: int, role: str, edit_text: str, source_hash: str = ""
+) -> str:
     """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
     return input_hash(
         kind="layer",
         backdrop_policy=PLAN_POLICY,
         style_policy=STYLE_POLICY,
+        edit_policy=EDIT_POLICY,
+        panel_policy=PANEL_SIZE_POLICY,
+        source=source_hash,
         draft=draft_id,
         index=layer_index,
         role=role,

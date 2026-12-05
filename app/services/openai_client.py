@@ -19,6 +19,7 @@ config의 기본값은 2026년 12월 기준이고, 구현 시점에 단가를 �
 import base64
 import logging
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from openai import APIConnectionError, APIStatusError
@@ -27,7 +28,7 @@ from pydantic import ValidationError
 from app.core.config import settings
 from app.core.errors import UpstreamFailed
 from app.papercraft.constants import scene_dimensions
-from app.services.prompt import craft_brief
+from app.services.prompt import craft_brief, edit_contract
 from app.services.scene_plan import LayerReview, ScenePlan
 
 log = logging.getLogger(__name__)
@@ -152,6 +153,8 @@ def split_layer(
     correction: str = "",
     allocation: str = "",
     orientation: str = "landscape",
+    previous_layer_path: str | None = None,
+    edit_history: list[str] | None = None,
 ) -> bytes:
     """시안 1장에서 레이어 한 장을 뽑는다. 투명 배경 RGBA PNG.
 
@@ -167,14 +170,25 @@ def split_layer(
     """
     client = _client()
     prompt = build_split_prompt(
-        layer_index, layer_count, role, style_prompt, edit_note, correction, allocation, orientation
+        layer_index,
+        layer_count,
+        role,
+        style_prompt,
+        edit_note,
+        correction,
+        allocation,
+        orientation,
+        existing_layer=bool(previous_layer_path),
+        edit_history=edit_history,
     )
 
     def call():
-        with open(draft_path, "rb") as f:
+        with ExitStack() as stack:
+            paths = [previous_layer_path, draft_path] if previous_layer_path else [draft_path]
+            files = [stack.enter_context(open(path, "rb")) for path in paths]
             return client.images.edit(
                 model=settings.openai_image_model,
-                image=f,
+                image=files if previous_layer_path else files[0],
                 prompt=prompt,
                 background="transparent",
                 size=image_size(orientation),
@@ -194,6 +208,8 @@ def build_split_prompt(
     correction: str = "",
     allocation: str = "",
     orientation: str = "landscape",
+    existing_layer: bool = False,
+    edit_history: list[str] | None = None,
 ) -> str:
     """분리 프롬프트. 테스트에서 문자열만 따로 확인할 수 있게 밖으로 뺐다."""
     where = {
@@ -231,7 +247,7 @@ def build_split_prompt(
         "or complex dappled shadows. Preserve photographic shading and materials "
         "when the draft is photographic; do not repaint it as a cartoon.",
     ]
-    width, _height, base = scene_dimensions(orientation)
+    width, height, base = scene_dimensions(orientation)
     if allocation:
         lines.append(allocation)
     if role == "back":
@@ -246,7 +262,8 @@ def build_split_prompt(
         )
         lines.append(
             "- It must be ONE wide unbroken panel spanning the full width of the "
-            f"frame, printed about {width:.0f}mm across, with flat vertical sides "
+            f"frame, printed at a FIXED {width:.1f}mm wide by {height:.1f}mm tall, "
+            "with flat vertical sides "
             "and a flat bottom edge. Leave room outside the artwork for server-added wings; "
             "do not include wings or tabs in this image."
         )
@@ -266,8 +283,17 @@ def build_split_prompt(
         )
     if style_prompt:
         lines.append(f"Frozen visual style of the selected draft: {style_prompt}")
+    if existing_layer:
+        lines.append(
+            "Image 1 is the CURRENT layer to edit; Image 2 is the complete source draft "
+            "for object identity and allocation ONLY. Edit Image 1, do not extract a "
+            "fresh replacement from Image 2. Keep the current layer's previous edits, "
+            "object positions, scale, canvas alignment and transparent background. "
+            "The shared allocation and surface boundary remain mandatory."
+        )
     if edit_note:
         lines.append(f"Requested change for this layer: {edit_note}")
+        lines.append(edit_contract(edit_history or [], edit_note))
     if correction:
         # 서버 검사에 걸려 다시 부르는 경우. 무엇이 틀렸는지 구체적으로 말해준다.
         lines.append(f"The previous attempt was rejected. {correction}")
@@ -275,7 +301,7 @@ def build_split_prompt(
 
 
 def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
-    """시안을 보고 구성품을 빠짐없이 나눈다. 치수 계산에는 사용하지 않는다."""
+    """구성품 배정과 원본 시안의 상대 영역을 저장한다. mm 환산은 서버가 한다."""
     payload = base64.b64encode(Path(draft_path).read_bytes()).decode("ascii")
     instruction = (
         f"Plan a paper diorama with {layer_count} STANDING layers from this exact draft. "
@@ -296,6 +322,12 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
         "hidden lower edge so it stands on the base. Never paint the mirror on the backdrop. "
         "No part may appear in both backdrop and objects. "
         "Describe identity/clothing/pose and relative position and size to preserve them. "
+        "For EACH assembly, bounds contains x, y, width, height as fractions of the "
+        "ORIGINAL draft canvas (0 to 1), measured from its top-left. Estimate a tight "
+        "whole-subject bounding rectangle including head, feet and held items, or the "
+        "complete plant and pot. These are reference image proportions, NOT millimetres. "
+        "The server converts them to physical sizes using one scene scale tied to the "
+        "fixed backdrop; do not make every subject the same size. "
         "Do not combine people with freestanding props or each other. "
         "ground describes ONLY the horizontal floor/table/terrain texture for layer 0. "
         "backdrop describes ONLY the distant/vertical environment for the last layer. "
@@ -338,7 +370,7 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
                     "schema": schema,
                 }
             },
-            max_output_tokens=4000,
+            max_output_tokens=6000,
         )
 
     response = _retry("구성품 배정", call)
@@ -349,7 +381,12 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
 
 
 def review_layer(
-    draft_path: str, layer_path: str, scene: ScenePlan, index: int, role: str = "mid"
+    draft_path: str,
+    layer_path: str,
+    scene: ScenePlan,
+    index: int,
+    role: str = "mid",
+    edit_requests: list[str] | None = None,
 ) -> LayerReview:
     """시안과 분리 이미지를 비교한다. 개수 차이만으로 누락을 판정하지 않는다."""
     instruction = (
@@ -363,21 +400,36 @@ def review_layer(
         "or is cut into multiple independent pieces. Use merged_person_ids when distinct "
         "people/animals or freestanding props have been merged into one cut-out. "
         "A person's held phone, clothes, hair, glasses and accessories MUST stay attached "
-        "and are NOT a merged-person defect. Distinct subject sizes and identities must "
-        "match the reference. unexpected_content lists only visible unassigned objects or "
+        "and are NOT a merged-person defect. Subject identities and anatomical proportions "
+        "must match the reference. The server corrects absolute print sizes from frozen "
+        "reference bounds; do not reject solely for uniform scale or padding changes. "
+        "resized_ids lists ONLY assigned objects explicitly requested to become larger, "
+        "smaller, taller, shorter or wider in the CURRENT (last) edit request. "
+        "Do not list an object just because the generated pixels changed size. "
+        "With no current size request, resized_ids MUST be empty. "
+        "unexpected_content lists only visible unassigned objects or "
         "a floor/wall/background strip joining standing subjects. Background is transparent. "
         "Return empty arrays when all assigned content is present and cuttable. "
         "Do not report an issue merely because an object is partly occluded in reference A. "
-        "For a base layer, all three ID arrays must be empty: inspect ONLY whether "
+        "For a base layer, all ID arrays must be empty: inspect ONLY whether "
         "it contains clean simplified horizontal ground below the shared boundary, "
         "without people, mirrors, plants, reflections or wall scenery. "
-        "For a back layer, all three ID arrays must be empty: inspect whether it "
+        "For a back layer, all ID arrays must be empty: inspect whether it "
         "contains ONLY the simplified wall/distant environment above the boundary. "
         "A mirror assigned as an object MUST NOT remain painted into the backdrop. "
         "Report such content in unexpected_content. Do not demand original tiny "
         "reflections, intricate textures or dappled shadows; these must be omitted. "
         "Assigned units: " + scene.instructions(index, role)
     )
+    if edit_requests:
+        instruction += (
+            "\nAuthorized changes in chronological order: "
+            + "\n".join(edit_requests)
+            + "\nDo not reject intentional size, colour, appearance or pose changes requested "
+            "above merely because they differ from Image A. Later requests override earlier "
+            "ones only on the affected attribute. Still require every assigned assembly "
+            "unit, correct layer allocation, complete silhouettes and no merged subjects."
+        )
     content = [{"type": "input_text", "text": instruction}]
     for path in (draft_path, layer_path):
         payload = base64.b64encode(Path(path).read_bytes()).decode("ascii")
@@ -402,7 +454,10 @@ def review_layer(
 
     response = _retry("구성품 누락 검사", call)
     try:
-        return LayerReview.model_validate_json(response.output_text).validate_ids(scene, index)
+        review = LayerReview.model_validate_json(response.output_text).validate_ids(scene, index)
+        if review.resized_ids and not edit_requests:
+            raise ValueError("크기 수정 요청 없이 구성품 크기를 변경할 수 없습니다.")
+        return review
     except (ValidationError, ValueError, TypeError, AttributeError) as exc:
         raise UpstreamFailed("레이어의 구성품 검사 응답이 올바르지 않습니다.") from exc
 

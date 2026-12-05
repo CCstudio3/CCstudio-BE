@@ -18,6 +18,7 @@ from math import isfinite
 from app.papercraft.constants import (
     BASE_PLATE,
     MIN_PIECE_MM,
+    panel_dimensions,
     scene_dimensions,
 )
 from app.papercraft.measure import components, load_mask
@@ -121,11 +122,16 @@ PROBLEMS = {
 }
 
 
-def inspect(path: str, orientation: str = "landscape", role: str | None = None) -> Shape:
+def inspect(
+    path: str,
+    orientation: str = "landscape",
+    role: str | None = None,
+    min_piece_mm: float = MIN_PIECE_MM,
+) -> Shape:
     """레이어 PNG를 열어 실제로 그려진 덩어리를 센다."""
     mask = load_mask(path)
     width, _height, _base = scene_dimensions(orientation)
-    min_side = max(1, int(MIN_PIECE_MM * mask.width / width))
+    min_side = max(1, int(min_piece_mm * mask.width / width))
     boxes = components(mask, min_area=min_side * min_side)
     boxes = [
         b for b in boxes if b.width >= min_side and b.height >= (1 if role == "base" else min_side)
@@ -216,7 +222,6 @@ def require_layers(layers: list[dict], orientation: str = "landscape") -> None:
     from app.papercraft.layout import LayoutError
 
     ordered = sorted(layers, key=lambda layer: layer["index"])
-    _width, _height, base = scene_dimensions(orientation)
     count = len(ordered)
     if (
         count not in (4, 5, 6)
@@ -231,9 +236,14 @@ def require_layers(layers: list[dict], orientation: str = "landscape") -> None:
             raise LayoutError(f"{layer['index'] + 1}번 레이어 인쇄 규격 오류: {codes(problems)}")
         if layer["role"] == "back" and len(pieces) != 1:
             raise LayoutError("맨 뒤판은 날개가 연결된 한 장이어야 합니다.")
-        if layer["role"] == "base" and (
-            len(pieces) != 1
-            or abs(pieces[0]["widthMm"] - base[0]) > 0.5
-            or abs(pieces[0]["heightMm"] - base[1]) > 0.5
-        ):
-            raise LayoutError("밑판은 지정된 크기의 한 장이어야 합니다.")
+        if layer["role"] in {"base", "back"}:
+            width, height = panel_dimensions(layer["role"], orientation)
+            if (
+                len(pieces) != 1
+                or abs(pieces[0]["widthMm"] - width) > 0.1
+                or abs(pieces[0]["heightMm"] - height) > 0.1
+            ):
+                name = "밑판" if layer["role"] == "base" else "뒷판"
+                raise LayoutError(
+                    f"{name}은 고정 규격 {width:.1f} × {height:.1f}mm의 한 장이어야 합니다."
+                )

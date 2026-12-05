@@ -60,6 +60,48 @@ def _quota(sess: SessionModel) -> Quota:
     return Quota(used=sess.draft_used, limit=sess.draft_limit)
 
 
+def _input_snapshot(row) -> dict:
+    return {
+        "referenceAssetId": row.reference_asset_id,
+        "artStyle": row.art_style,
+        "decoration": row.decoration,
+        "layerCount": row.layer_count,
+        "orientation": row.orientation,
+    }
+
+
+def _edit_source(db, sess, row, body):
+    if body.base_draft_id and not (body.include_extra_request and row.extra_request.strip()):
+        raise InvalidInput("수정할 내용을 추가 요청에 입력해주세요.", field="extraRequest")
+    if not body.include_extra_request or not row.extra_request.strip():
+        return None
+    source = (
+        draft_crud.get(db, body.base_draft_id)
+        if body.base_draft_id
+        else draft_crud.get_selected(db, sess.id)
+    )
+    if source is None or source.session_id != sess.id:
+        if body.base_draft_id:
+            raise InvalidInput("수정할 시안을 찾을 수 없습니다.", field="baseDraftId")
+        return None
+    context = pipeline.loads(source.context_json)
+    if context:
+        compatible = context.get("input") == _input_snapshot(row)
+    else:
+        # Legacy images still carry visible accepted edits. Do not silently restart
+        # merely because their old text history was not recorded.
+        compatible = source.orientation == row.orientation and (
+            source.art_style is None or source.art_style == row.art_style
+        )
+    if not compatible:
+        if body.base_draft_id:
+            raise InvalidInput("사진·그림체·방향·꾸미기·레이어 수가 다른 시안은 새로 생성해주세요.")
+        return None
+    if not source.image_path or not pipeline.storage_path(source.image_path).is_file():
+        raise InvalidInput("수정할 시안 이미지가 없습니다. 시안을 다시 생성해주세요.")
+    return source
+
+
 @session_mutation
 def request_draft(
     db: DbSession,
@@ -93,7 +135,7 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
         raise InvalidInput("프로그램을 선택하고 시작 안내를 확인해주세요.")
 
     row = session_crud.get_input(db, sess.id)
-    inline = body.model_dump(exclude_unset=True, exclude={"include_extra_request"})
+    inline = body.model_dump(exclude_unset=True, exclude={"include_extra_request", "base_draft_id"})
     if inline:
         from app.services import session_service
 
@@ -107,6 +149,17 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
     if body.include_extra_request:
         moderation.check_text(row.extra_request)
 
+    source = _edit_source(db, sess, row, body)
+    context = pipeline.loads(source.context_json) if source else {}
+    previous_edits = context.get("edits", [])
+    if source and previous_edits and previous_edits[-1] == row.extra_request:
+        draft_crud.set_selected(db, sess.id, source.id)
+        return DraftCreateResponse(
+            job_id=None, draft_no=source.no, reused=True, quota=_quota(sess), draft=_item(source)
+        )
+    edits = previous_edits + (
+        [row.extra_request] if body.include_extra_request and row.extra_request else []
+    )
     digest = prompt.draft_hash(
         reference_asset_id=row.reference_asset_id,
         art_style=row.art_style,
@@ -115,11 +168,15 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
         layer_count=row.layer_count,
         include_extra_request=body.include_extra_request,
         orientation=row.orientation,
+        source_draft_id=source.id if source else None,
+        edit_history=pipeline.dumps(edits) if source else "",
     )
 
     existing = draft_crud.find_by_hash(db, sess.id, digest)
     if existing is not None:
         sess.state = "drafting"
+        if source:
+            draft_crud.set_selected(db, sess.id, existing.id)
         log.info("draft reused for session %s", sess.id)
         return DraftCreateResponse(
             job_id=None,
@@ -148,6 +205,9 @@ def _prepare_draft(db: DbSession, sess: SessionModel, body: DraftCreateRequest):
         {
             "includeExtraRequest": body.include_extra_request,
             "inputHash": digest,
+            "baseDraftId": source.id if source else None,
+            "baseArtStyle": source.art_style if source else row.art_style,
+            "context": {"input": _input_snapshot(row), "edits": edits},
             "input": {
                 "referenceAssetId": row.reference_asset_id,
                 "artStyle": row.art_style,
@@ -197,16 +257,29 @@ def run_draft_job(job_id: str) -> None:
         decoration_en = translate.to_english(row["decoration"])
         extra_en = translate.to_english(row["extraRequest"]) if include_extra else ""
         text = prompt.build_draft_prompt(
-            art_style=row["artStyle"],
+            art_style=(hint.get("baseArtStyle") or "")
+            if hint.get("baseDraftId")
+            else row["artStyle"],
             decoration_en=decoration_en,
             extra_request_en=extra_en,
             layer_count=row["layerCount"],
             orientation=row.get("orientation", "landscape"),
+            previous_requests=[
+                translate.to_english(note) for note in hint.get("context", {}).get("edits", [])[:-1]
+            ]
+            if hint.get("baseDraftId")
+            else [],
+            revision=bool(hint.get("baseDraftId")),
         )
 
         reference = None
         with job_service.step(db, job_id) as (_, sess):
-            if row["referenceAssetId"]:
+            if hint.get("baseDraftId"):
+                source = draft_crud.get(db, hint["baseDraftId"])
+                if source is None or source.session_id != sess.id or not source.image_path:
+                    raise InvalidInput("수정할 시안을 찾을 수 없습니다.")
+                reference = str(pipeline.storage_path(source.image_path))
+            elif row["referenceAssetId"]:
                 from app.services.asset_service import require_owned_asset
 
                 asset = require_owned_asset(db, sess, row["referenceAssetId"])
@@ -234,9 +307,10 @@ def run_draft_job(job_id: str) -> None:
                 image_rel,
                 thumb_rel,
                 orientation=orientation,
-                art_style=row["artStyle"],
+                art_style=hint.get("baseArtStyle") if hint.get("baseDraftId") else row["artStyle"],
+                context_json=pipeline.dumps(hint.get("context", {})),
             )
-            if no == 1:
+            if no == 1 or hint.get("baseDraftId"):
                 draft_crud.set_selected(db, sess.id, draft.id)
             job_crud.set_succeeded(
                 db,

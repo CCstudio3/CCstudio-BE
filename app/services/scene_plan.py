@@ -2,9 +2,24 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-PLAN_POLICY = "printable-standing-layers-v4"
+PLAN_POLICY = "reference-sized-standing-layers-v5"
+
+
+class ReferenceBounds(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    width: float = Field(ge=0.001, le=1)
+    height: float = Field(ge=0.001, le=1)
+
+    @model_validator(mode="after")
+    def inside_canvas(self):
+        if self.x + self.width > 1.001 or self.y + self.height > 1.001:
+            raise ValueError("구성품 영역이 시안 캔버스를 벗어났습니다.")
+        return self
 
 
 class SceneObject(BaseModel):
@@ -14,6 +29,7 @@ class SceneObject(BaseModel):
     kind: Literal["person", "animal", "object"]
     description: str = Field(min_length=1)
     layer_index: int = Field(ge=1, le=4)
+    bounds: ReferenceBounds
 
 
 class ScenePlan(BaseModel):
@@ -58,6 +74,9 @@ class ScenePlan(BaseModel):
                 "no ground strip joining them.",
                 "Preserve their relative sizes and left-to-right order. "
                 "Do not enlarge to fill the canvas.",
+                "Each object's bounds are fractions of the ORIGINAL draft canvas. "
+                "Preserve those positions and proportions; the server uses these "
+                "frozen reference bounds to recover the physical print size.",
             ]
         elif role == "base":
             lines += [
@@ -86,12 +105,14 @@ class LayerReview(BaseModel):
     split_person_ids: list[str]
     merged_person_ids: list[str]
     unexpected_content: list[str]
+    resized_ids: list[str]
 
     def validate_ids(self, plan: ScenePlan, index: int):
         assigned = {obj.id for obj in plan.assigned(index)}
         people = {obj.id for obj in plan.assigned(index) if obj.kind in {"person", "animal"}}
         if (
             not set(self.missing_ids) <= assigned
+            or not set(self.resized_ids) <= assigned
             or not (set(self.split_person_ids) | set(self.merged_person_ids)) <= people
         ):
             raise ValueError("배정하지 않은 구성품이 검사 결과에 포함됐습니다.")

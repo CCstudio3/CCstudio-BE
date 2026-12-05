@@ -35,6 +35,8 @@ class FakeOpenAI:
         self.orientations = []
         self.draft_prompts = []
         self.style_prompts = []
+        self.draft_references = []
+        self.layer_edit_inputs = []
         self.split_roles: list[str] = []
         self.corrections: list[str] = []
         # 규격 검사 테스트용. 첫 밑판을 일부러 규격 밖으로 그린다.
@@ -44,6 +46,7 @@ class FakeOpenAI:
     def generate_draft(self, prompt, reference_path=None, orientation="landscape"):
         self.draft_calls += 1
         self.draft_prompts.append(prompt)
+        self.draft_references.append(reference_path)
         self.orientations.append(orientation)
         if orientation == "portrait":
             return _png([(0, 0, 511, 767)], (240, 200, 150, 255), size=(512, 768))
@@ -64,17 +67,26 @@ class FakeOpenAI:
                     "kind": "person" if obj == 0 else "object",
                     "description": f"standing cut-out {obj} at depth {index}",
                     "layer_index": index,
+                    "bounds": (
+                        {"x": 0.39, "y": 0.35, "width": 0.16, "height": 0.57},
+                        {"x": 0.08, "y": 0.18, "width": 0.09, "height": 0.74},
+                        {"x": 0.83, "y": 0.20, "width": 0.09, "height": 0.72},
+                    )[obj],
                 }
                 for index in range(1, layer_count)
                 for obj in range(3)
             ],
         ).validate_layers(layer_count)
 
-    def review_layer(self, draft_path, layer_path, scene, index, role="mid"):
+    def review_layer(self, draft_path, layer_path, scene, index, role="mid", edit_requests=None):
         from app.services.scene_plan import LayerReview
 
         return LayerReview(
-            missing_ids=[], split_person_ids=[], merged_person_ids=[], unexpected_content=[]
+            missing_ids=[],
+            split_person_ids=[],
+            merged_person_ids=[],
+            unexpected_content=[],
+            resized_ids=[],
         )
 
     def split_layer(
@@ -88,10 +100,20 @@ class FakeOpenAI:
         correction="",
         allocation="",
         orientation="landscape",
+        previous_layer_path=None,
+        edit_history=None,
     ):
         self.split_calls += 1
         self.split_roles.append(role)
         self.style_prompts.append(style_prompt)
+        self.layer_edit_inputs.append(
+            {
+                "source": previous_layer_path,
+                "history": list(edit_history or []),
+                "note": edit_note,
+                "correction": correction,
+            }
+        )
         self.allocations.append(allocation)
         if correction:
             self.corrections.append(correction)

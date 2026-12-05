@@ -11,8 +11,9 @@ run_blueprint_job 순서와 progress:
     90  지지대·장수 가계산    papercraft.layout        (코드)
    100  미리보기 합성 완료
 
-targetLayer가 숫자면 그 레이어 1장만 다시 뽑고 나머지는 직전 blueprint의
-blueprint_layer 행을 그대로 재사용한다. 이미지 호출이 N회에서 1회로 줄어든다.
+targetLayer가 숫자면 그 레이어 1장만 다시 뽑고 나머지는 기준 blueprint의
+blueprint_layer 행을 그대로 재사용한다. sourceBlueprintId가 없으면 기존처럼
+현재 시안·레이어 수에 맞는 최신 설계도를 사용한다.
 """
 
 import logging
@@ -38,6 +39,7 @@ from app.crud import job as job_crud
 from app.crud import session as session_crud
 from app.models import Session as SessionModel
 from app.papercraft import validate
+from app.papercraft.constants import PANEL_SIZE_POLICY
 from app.papercraft.layout import LayoutError, plan
 from app.papercraft.support import needs_support
 from app.schemas.diorama import (
@@ -48,6 +50,7 @@ from app.schemas.diorama import (
 )
 from app.schemas.session import Quota
 from app.services import job_service, moderation, pipeline, prompt
+from app.services.reference_size import REFERENCE_MASK_MIN_MM, scale_pieces
 from app.services.scene_plan import PLAN_POLICY, ScenePlan
 
 log = logging.getLogger(__name__)
@@ -92,42 +95,96 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
     if body.acknowledged:
         sess.ack_before_bp = True
 
-    selected = draft_crud.get_selected(db, sess.id)
-    if selected is None:
-        raise InvalidInput("먼저 시안을 고르세요.", field="draftId")
+    explicit_source = body.source_blueprint_id is not None
+    source = None
+    if explicit_source:
+        if body.target_layer is None:
+            raise InvalidInput("기준 설계도는 부분 수정 시 지정해주세요.", field="targetLayer")
+        source = blueprint_crud.get(db, body.source_blueprint_id)
+        if source is None or source.session_id != sess.id:
+            raise InvalidInput("유효한 기준 설계도를 지정해주세요.", field="sourceBlueprintId")
+        selected = draft_crud.get(db, source.draft_id)
+        source_layers = blueprint_crud.layers(db, source.id)
+        layer_count = sum(layer.role != "base" for layer in source_layers)
+        try:
+            spec = pipeline.loads(source.spec_json)
+            ScenePlan.model_validate(spec.get("scenePlan")).validate_layers(layer_count)
+            valid_source = (
+                selected is not None
+                and selected.session_id == sess.id
+                and layer_count in (3, 4, 5)
+                and spec.get("panelSizePolicy") == PANEL_SIZE_POLICY
+                and pipeline.storage_path(selected.image_path).is_file()
+                and bool(source.preview_path)
+                and pipeline.storage_path(source.preview_path).is_file()
+            )
+        except (ValueError, TypeError, AttributeError):
+            valid_source = False
+        if not valid_source:
+            raise InvalidInput("기준 설계도를 다시 생성해주세요.", field="sourceBlueprintId")
+    else:
+        selected = draft_crud.get_selected(db, sess.id)
+        if selected is None:
+            raise InvalidInput("먼저 시안을 고르세요.", field="draftId")
+        layer_count = session_crud.get_input(db, sess.id).layer_count
 
-    row = session_crud.get_input(db, sess.id)
-    if body.target_layer is not None and not 0 <= body.target_layer < row.layer_count:
+    if body.target_layer is not None and not 0 <= body.target_layer < layer_count:
         raise InvalidInput("없는 레이어입니다.", targetLayer=body.target_layer)
     moderation.check_text(body.layer_edit_text)
 
     previous = None
     reusable = {}
+    source_layer = None
     if body.target_layer is not None:
-        roles = prompt.roles_for(row.layer_count)
-        for candidate in reversed(blueprint_crud.list_by_session(db, sess.id)):
-            layers = blueprint_crud.layers(db, candidate.id)
+        roles = prompt.roles_for(layer_count)
+        candidates = (
+            [source] if explicit_source else reversed(blueprint_crud.list_by_session(db, sess.id))
+        )
+        for candidate in candidates:
+            layers = source_layers if explicit_source else blueprint_crud.layers(db, candidate.id)
             if (
                 candidate.draft_id == selected.id
                 and candidate.preview_path
                 and pipeline.loads(candidate.spec_json).get("scenePlan")
                 and pipeline.loads(candidate.spec_json).get("scenePlanPolicy") == PLAN_POLICY
-                and [layer.index for layer in layers] == list(range(row.layer_count + 1))
+                and [layer.index for layer in layers] == list(range(layer_count + 1))
                 and [layer.role for layer in layers] == roles
                 and all(pipeline.storage_path(layer.image_path).is_file() for layer in layers)
             ):
                 previous = candidate
                 reusable = reuse_layers(db, candidate.id, body.target_layer + 1)
+                source_layer = next(
+                    layer for layer in layers if layer.index == body.target_layer + 1
+                )
                 break
         if previous is None:
+            if explicit_source:
+                raise InvalidInput("기준 설계도를 다시 생성해주세요.", field="sourceBlueprintId")
             raise InvalidInput("이 시안과 레이어 수로 전체 설계도를 먼저 만들어주세요.")
+        if (
+            previous.target_layer == body.target_layer + 1
+            and previous.edit_text == body.layer_edit_text
+            and pipeline.loads(previous.spec_json).get("panelSizePolicy") == PANEL_SIZE_POLICY
+        ):
+            return BlueprintCreateResponse(
+                job_id=None,
+                blueprint_no=previous.no,
+                reused=True,
+                quota=Quota(used=sess.bp_used, limit=sess.bp_limit),
+            )
 
     digest = prompt.blueprint_hash(
         draft_id=selected.id,
-        layer_count=row.layer_count,
+        layer_count=layer_count,
         target_layer=body.target_layer,
         edit_text=body.layer_edit_text,
-        source_layers=pipeline.dumps({i: layer.input_hash for i, layer in reusable.items()}),
+        source_layers=pipeline.dumps(
+            {
+                "unchanged": {i: layer.input_hash for i, layer in reusable.items()},
+                "target": source_layer.input_hash if source_layer else "",
+                **({"blueprintId": source.id} if explicit_source else {}),
+            }
+        ),
     )
     existing = blueprint_crud.find_by_hash(db, sess.id, digest)
     if existing is not None and existing.preview_path:
@@ -157,7 +214,16 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
             "inputHash": digest,
             "draftId": selected.id,
             "previousBlueprintId": previous.id if previous else None,
-            "layerCount": row.layer_count,
+            "targetSource": (
+                {
+                    "path": source_layer.image_path,
+                    "hash": source_layer.input_hash,
+                    "pieces": pipeline.loads(source_layer.pieces_json),
+                }
+                if source_layer
+                else None
+            ),
+            "layerCount": layer_count,
             "artStyle": selected.art_style,
             "orientation": selected.orientation,
         },
@@ -185,7 +251,7 @@ def _result(db: DbSession, bp) -> BlueprintResult:
                 role=layer.role,
                 width_mm=layer.width_mm or 0.0,
                 height_mm=layer.height_mm or 0.0,
-                image_url=sign_url(layer.image_path),
+                image_url=sign_url(pipeline.layer_preview_path(layer)),
                 needs_support=needs_support(layer.height_mm or 0.0)
                 and layer.role not in {"base", "back"},
                 has_wings=layer.role == "back",
@@ -201,7 +267,7 @@ def _result(db: DbSession, bp) -> BlueprintResult:
                     role="base",
                     width_mm=layer.width_mm or 0.0,
                     height_mm=layer.height_mm or 0.0,
-                    image_url=sign_url(layer.image_path),
+                    image_url=sign_url(pipeline.layer_preview_path(layer)),
                     warnings=spec.get("layerWarnings", {}).get(str(layer.index), []),
                 )
                 for layer in layers
@@ -243,9 +309,16 @@ def run_blueprint_job(job_id: str) -> None:
             draft = draft_crud.get(db, hint["draftId"])
             reusable = reuse_layers(db, hint["previousBlueprintId"], hint["targetLayer"])
             # 초기화 이후 오래된 ORM 행을 참조하지 않도록 값만 복사한다.
-            reusable = {i: (layer.image_path, layer.input_hash) for i, layer in reusable.items()}
+            reusable = {
+                i: (layer.image_path, layer.input_hash, pipeline.loads(layer.pieces_json))
+                for i, layer in reusable.items()
+            }
             previous = blueprint_crud.get(db, hint["previousBlueprintId"]) if reusable else None
-            saved_plan = pipeline.loads(previous.spec_json).get("scenePlan") if previous else None
+            saved_spec = pipeline.loads(previous.spec_json) if previous else {}
+            saved_plan = saved_spec.get("scenePlan")
+            layer_edits = saved_spec.get("layerEdits", {})
+            if previous and previous.target_layer is not None and previous.edit_text:
+                layer_edits.setdefault(str(previous.target_layer), [previous.edit_text])
             bp = blueprint_crud.create(
                 db,
                 sess.id,
@@ -262,6 +335,10 @@ def run_blueprint_job(job_id: str) -> None:
         edit_text = hint.get("editText", "")
         roles = prompt.roles_for(hint["layerCount"])
         draft_path = str(pipeline.storage_path(draft_rel))
+        from PIL import Image
+
+        with Image.open(draft_path) as reference:
+            draft_canvas = reference.size
         style = prompt.style_prompt(hint["artStyle"] or "")
         orientation = hint.get("orientation", "landscape")
         if saved_plan:
@@ -281,6 +358,12 @@ def run_blueprint_job(job_id: str) -> None:
             reused = reusable.get(index)
             rel = f"{session_id}/blueprints/{bp_id}/L{index}.png"
             note = edit_text if (target is None or target == index) else ""
+            edit_history = layer_edits.get(str(index), [])
+            source_layer = hint.get("targetSource") if target == index else None
+            previous_layer_path = (
+                str(pipeline.storage_path(source_layer["path"])) if source_layer else None
+            )
+            previous_sizes = source_layer["pieces"] if source_layer else reused[2] if reused else []
             png = None
             digest = ""
             if reused is None:
@@ -293,8 +376,16 @@ def run_blueprint_job(job_id: str) -> None:
                     edit_note=note,
                     allocation=scene.instructions(index, role),
                     orientation=orientation,
+                    previous_layer_path=previous_layer_path,
+                    edit_history=edit_history,
                 )
-                digest = prompt.layer_hash(hint["draftId"], index, role, note)
+                digest = prompt.layer_hash(
+                    hint["draftId"],
+                    index,
+                    role,
+                    note,
+                    source_hash=source_layer["hash"] if source_layer else "",
+                )
 
             # 저장 → 실측 → 규격 검사. 구조가 틀렸으면 한 번만 다시 부른다.
             # 역할을 지정했다고 모델이 밑판 자리에 밑판을 그려 보낸다는 보장은 없다.
@@ -303,7 +394,7 @@ def run_blueprint_job(job_id: str) -> None:
             for attempt in range(VALIDATION_ATTEMPTS):
                 with job_service.step(db, job_id):
                     if reused is not None:
-                        source_rel, digest = reused
+                        source_rel, digest, _previous_sizes = reused
                         dest = pipeline.storage_path(rel)
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(pipeline.storage_path(source_rel), dest)
@@ -311,24 +402,49 @@ def run_blueprint_job(job_id: str) -> None:
                         pipeline.save_png(png, rel)
                         pipeline.trim_surface(rel, role, scene.ground_boundary_y)
                     measured = pipeline.measure_layer(
-                        rel, session_id, bp_id, index, role=role, orientation=orientation
+                        rel,
+                        session_id,
+                        bp_id,
+                        index,
+                        role=role,
+                        orientation=orientation,
+                        **({"min_piece_mm": REFERENCE_MASK_MIN_MM} if role == "mid" else {}),
                     )
                     # 밑판은 measure가 치수를 21:9로 강제하므로 원본 그림을 따로 본다.
                     shape = validate.inspect(
-                        str(pipeline.storage_path(rel)), orientation=orientation, role=role
+                        str(pipeline.storage_path(rel)),
+                        orientation=orientation,
+                        role=role,
+                        **({"min_piece_mm": REFERENCE_MASK_MIN_MM} if role == "mid" else {}),
                     )
-                    problems = validate.check_layer(role, measured, shape, orientation=orientation)
-                    if role == "base":
-                        # 바닥 띠의 인쇄 치수는 별도로 고정한다.
-                        problems = [p for p in problems if p.code != "BASE_RATIO"]
 
+                correction, resized_ids = "", []
                 if measured and reused is None:
                     review = openai_client.review_layer(
-                        draft_path, str(pipeline.storage_path(rel)), scene, index, role=role
+                        draft_path,
+                        str(pipeline.storage_path(rel)),
+                        scene,
+                        index,
+                        role=role,
+                        edit_requests=edit_history + ([note] if note else []),
                     )
                     correction = review.correction()
-                    if correction:
-                        problems.append(validate.Problem("SCENE_CONTENT", correction))
+                    resized_ids = review.resized_ids
+                if measured and role == "mid":
+                    measured = scale_pieces(
+                        measured,
+                        scene,
+                        index,
+                        draft_canvas,
+                        orientation,
+                        previous=previous_sizes,
+                        resized_ids=resized_ids,
+                    )
+                problems = validate.check_layer(role, measured, shape, orientation=orientation)
+                if role == "base":
+                    problems = [p for p in problems if p.code != "BASE_RATIO"]
+                if correction:
+                    problems.append(validate.Problem("SCENE_CONTENT", correction))
 
                 must_fix = validate.blocking(problems)
                 last_try = attempt == VALIDATION_ATTEMPTS - 1
@@ -353,6 +469,8 @@ def run_blueprint_job(job_id: str) -> None:
                     correction=validate.correction_text(must_fix),
                     allocation=scene.instructions(index, role),
                     orientation=orientation,
+                    previous_layer_path=previous_layer_path or str(pipeline.storage_path(rel)),
+                    edit_history=edit_history,
                 )
 
             if not measured:
@@ -369,6 +487,8 @@ def run_blueprint_job(job_id: str) -> None:
                 log.warning("레이어 %s(%s) 규격 경고: %s", index, role, validate.codes(problems))
 
             with job_service.step(db, job_id):
+                if note and reused is None:
+                    layer_edits[str(index)] = edit_history + [note]
                 blueprint_crud.add_layer(
                     db,
                     bp_id,
@@ -410,6 +530,8 @@ def run_blueprint_job(job_id: str) -> None:
                         "scenePlan": scene.model_dump(),
                         "scenePlanPolicy": PLAN_POLICY,
                         "sheetPreviewPaths": sheet_previews,
+                        "layerEdits": layer_edits,
+                        "panelSizePolicy": PANEL_SIZE_POLICY,
                     }
                 ),
             )

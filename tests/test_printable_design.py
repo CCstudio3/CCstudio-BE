@@ -200,6 +200,7 @@ def test_a_mirror_left_in_the_backdrop_is_retried_or_rejected(
                     split_person_ids=[],
                     merged_person_ids=[],
                     unexpected_content=["Standing mirror remains painted on the wall"],
+                    resized_ids=[],
                 )
         return fake_ai.review_layer(*args, **kwargs)
 

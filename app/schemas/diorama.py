@@ -6,6 +6,9 @@ from app.schemas.session import DioramaInputSchema, DraftItem, Quota
 
 class DraftCreateRequest(DioramaInputSchema):
     include_extra_request: bool = False
+    base_draft_id: str | None = Field(
+        default=None, description="수정할 시안 ID. 추가 요청 수정 시 생략하면 선택한 시안을 사용"
+    )
 
 
 class DraftCreateResponse(CamelModel):
@@ -18,6 +21,10 @@ class DraftCreateResponse(CamelModel):
 
 class BlueprintCreateRequest(CamelModel):
     target_layer: int | None = None  # None이면 전체 재생성
+    source_blueprint_id: str | None = Field(
+        default=None,
+        description="부분 수정의 기준 설계도 ID",
+    )
     layer_edit_text: str = Field(default="", max_length=300)
     acknowledged: bool = False
 

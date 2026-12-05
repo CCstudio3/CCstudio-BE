@@ -28,9 +28,21 @@ MAX_SHEETS = 8  # 안전장치. 여기까지 가면 뭔가 잘못된 것이다
 
 MIN_PIECE_MM = 8.0  # 이보다 작은 덩어리는 노이즈로 보고 버린다
 MM_PER_INCH = 25.4
+PANEL_DPI = 300
+PANEL_SIZE_POLICY = "fixed-panels-v1"
 
 
 def scene_dimensions(orientation: str = "landscape"):
     """세로형도 접착면을 포함한 A4 한 장의 절반 높이 안에 맞춘다."""
     width = LAYER_MAX_HEIGHT * 3 / 4 if orientation == "portrait" else SCENE_WIDTH
     return width, LAYER_MAX_HEIGHT, (width, width * 9 / 21)
+
+
+def panel_dimensions(role: str, orientation: str = "landscape") -> tuple[float, float]:
+    """그림의 투명 여백과 무관한 판 본체의 고정 치수. 날개·접착면은 별도다."""
+    width, height, base = scene_dimensions(orientation)
+    if role == "base":
+        return base
+    if role == "back":
+        return width, height
+    raise ValueError("고정 판 규격은 밑판과 뒷판에만 적용합니다.")

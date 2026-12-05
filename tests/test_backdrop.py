@@ -134,7 +134,9 @@ def test_an_old_merged_backdrop_is_rejected_before_printing(storage_root):
             "index": 3,
             "role": "back",
             "imagePath": "old_merged.png",
-            "pieces": [{"widthMm": SCENE_WIDTH, "heightMm": 100, "cropPath": "old_merged.png"}],
+            "pieces": [
+                {"widthMm": SCENE_WIDTH, "heightMm": LAYER_MAX_HEIGHT, "cropPath": "old_merged.png"}
+            ],
         },
     ]
     with pytest.raises(LayoutError, match="BACK_FRAGMENTED"):

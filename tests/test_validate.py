@@ -160,12 +160,12 @@ def _layers():
         {"index": 0, "role": "base", "pieces": _measured(BASE_PLATE)},
         {"index": 1, "role": "mid", "pieces": _measured((40, 90))},
         {"index": 2, "role": "mid", "pieces": _measured((40, 90))},
-        {"index": 3, "role": "back", "pieces": _measured((SCENE_WIDTH, 100))},
+        {"index": 3, "role": "back", "pieces": _measured((SCENE_WIDTH, LAYER_MAX_HEIGHT))},
     ]
 
 
 @pytest.mark.parametrize(
-    "damage", ["missing", "role", "empty", "width", "nan", "base_size", "back_pieces"]
+    "damage", ["missing", "role", "empty", "width", "nan", "base_size", "back_size", "back_pieces"]
 )
 def test_incomplete_or_invalid_saved_layers_cannot_be_printed(damage):
     from app.papercraft.layout import LayoutError
@@ -183,6 +183,8 @@ def test_incomplete_or_invalid_saved_layers_cannot_be_printed(damage):
         layers[1]["pieces"][0]["heightMm"] = float("nan")
     elif damage == "back_pieces":
         layers[-1]["pieces"] = _measured((60, 100), (60, 100))
+    elif damage == "back_size":
+        layers[-1]["pieces"][0]["heightMm"] = 100
     else:
         layers[0]["pieces"][0]["heightMm"] = 50
     with pytest.raises(LayoutError):
