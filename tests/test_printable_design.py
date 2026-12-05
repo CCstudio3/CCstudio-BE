@@ -214,3 +214,5 @@ def test_a_mirror_left_in_the_backdrop_is_retried_or_rejected(
     job = client.get(f"/api/v1/jobs/{request.json()['jobId']}", headers=headers).json()
     assert job["status"] == ("failed" if persistent else "succeeded")
     assert len(calls) == 2
+    if persistent:
+        assert "Standing mirror remains painted on the wall" in job["error"]["message"]

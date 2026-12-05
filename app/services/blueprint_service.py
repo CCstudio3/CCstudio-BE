@@ -455,7 +455,7 @@ def run_blueprint_job(job_id: str) -> None:
                     "레이어 %s(%s) 규격 미달, 다시 뽑는다: %s",
                     index,
                     role,
-                    validate.codes(must_fix),
+                    [(problem.code, problem.message) for problem in must_fix],
                 )
                 with job_service.step(db, job_id):
                     pass
@@ -477,9 +477,17 @@ def run_blueprint_job(job_id: str) -> None:
                 raise LayoutError(f"{index + 1}번 레이어에 오릴 수 있는 조각이 없습니다.")
             if role in {"base", "back"} and validate.blocking(problems):
                 name = "밑판" if role == "base" else "맨 뒤 배경 판"
-                raise LayoutError(f"{name}을 다시 생성해주세요: {validate.codes(problems)}")
+                detail = validate.correction_text(validate.blocking(problems))
+                raise LayoutError(
+                    f"{name}을 다시 생성해주세요: {validate.codes(problems)} {detail}"
+                )
             if any(p.code in {"SCENE_CONTENT", "CLIPPED_SUBJECT"} for p in problems):
-                raise LayoutError(f"{index + 1}번 레이어의 구성품이 누락되거나 분리됐습니다.")
+                detail = validate.correction_text(
+                    [p for p in problems if p.code in {"SCENE_CONTENT", "CLIPPED_SUBJECT"}]
+                )
+                raise LayoutError(
+                    f"{index + 1}번 레이어의 구성품이 누락되거나 분리됐습니다. {detail}"
+                )
             if problems:
                 # 두 번째도 어긋났다. 실패시키지는 않는다. 손님은 그림을 받아야 하고,
                 # 어긋난 레이어는 화면 3에서 지목해 다시 뽑을 수 있다.
