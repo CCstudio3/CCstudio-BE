@@ -2314,6 +2314,12 @@ components:
           type: boolean
           title: Selected
           default: false
+        artStyle:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Artstyle
+          description: 이 시안 생성 시의 그림체. 기존 시안은 null
         orientation:
           type: string
           enum:

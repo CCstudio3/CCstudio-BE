@@ -17,7 +17,7 @@ def test_empty_database_migrates_to_current_models(migration_engine):
     init_db(engine)
     init_db(engine)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0003"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0004"
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
 
 
@@ -34,7 +34,7 @@ def test_legacy_database_is_adopted_without_losing_data(migration_engine):
     init_db(engine)
     with Session(engine) as db:
         assert db.get(SessionModel, "sess_legacy").program == "paper-diorama"
-        assert db.scalar(text("select version_num from alembic_version")) == "0003"
+        assert db.scalar(text("select version_num from alembic_version")) == "0004"
 
 
 def test_unrecognized_legacy_schema_is_left_untouched(migration_engine):
@@ -110,3 +110,34 @@ def test_orientation_migration_preserves_existing_inputs_and_drafts(migration_en
             "keep.png",
             "landscape",
         )
+
+
+def test_draft_style_migration_preserves_images_without_guessing_their_style(migration_engine):
+    engine = migration_engine
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0003")
+    with Session(engine) as db:
+        db.add(SessionModel(id="sess_style"))
+        db.commit()
+    with engine.begin() as connection:
+        connection.execute(
+            text("""
+            insert into diorama_input
+                (session_id, art_style, decoration, extra_request, layer_count, updated_at)
+            values ('sess_style', 'disney', '', '', 3, current_timestamp)
+            """)
+        )
+        connection.execute(
+            text("""
+            insert into draft
+                (id, session_id, no, input_hash, image_path, orientation, selected, created_at)
+            values ('drf_style', 'sess_style', 1, 'old', 'keep.png', 'portrait', true, current_timestamp)
+            """)
+        )
+    init_db(engine)
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("select image_path, orientation, art_style from draft")
+        ).one() == ("keep.png", "portrait", None)

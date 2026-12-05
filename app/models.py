@@ -73,6 +73,7 @@ class Draft(Base):
     image_path: Mapped[str | None] = mapped_column(Text)
     thumb_path: Mapped[str | None] = mapped_column(Text)
     selected: Mapped[bool] = mapped_column(Boolean, default=False)
+    art_style: Mapped[str | None] = mapped_column(String(16))
     orientation: Mapped[str] = mapped_column(
         String(16), default="landscape", server_default="landscape"
     )

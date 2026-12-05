@@ -74,6 +74,7 @@ def get_state(db: DbSession, sess: SessionModel) -> SessionState:
             thumb_url=sign_url(d.thumb_path) if d.thumb_path else None,
             selected=d.selected,
             orientation=d.orientation,
+            art_style=d.art_style,
         )
         for d in draft_crud.list_by_session(db, sess.id)
     ]

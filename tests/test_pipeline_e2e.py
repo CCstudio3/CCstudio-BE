@@ -33,6 +33,8 @@ class FakeOpenAI:
         self.plan_calls = 0
         self.allocations = []
         self.orientations = []
+        self.draft_prompts = []
+        self.style_prompts = []
         self.split_roles: list[str] = []
         self.corrections: list[str] = []
         # 규격 검사 테스트용. 첫 밑판을 일부러 규격 밖으로 그린다.
@@ -41,6 +43,7 @@ class FakeOpenAI:
 
     def generate_draft(self, prompt, reference_path=None, orientation="landscape"):
         self.draft_calls += 1
+        self.draft_prompts.append(prompt)
         self.orientations.append(orientation)
         if orientation == "portrait":
             return _png([(0, 0, 511, 767)], (240, 200, 150, 255), size=(512, 768))
@@ -88,6 +91,7 @@ class FakeOpenAI:
     ):
         self.split_calls += 1
         self.split_roles.append(role)
+        self.style_prompts.append(style_prompt)
         self.allocations.append(allocation)
         if correction:
             self.corrections.append(correction)

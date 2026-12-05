@@ -158,7 +158,7 @@ def _prepare_blueprint(db: DbSession, sess: SessionModel, body: BlueprintCreateR
             "draftId": selected.id,
             "previousBlueprintId": previous.id if previous else None,
             "layerCount": row.layer_count,
-            "artStyle": row.art_style,
+            "artStyle": selected.art_style,
             "orientation": selected.orientation,
         },
     )

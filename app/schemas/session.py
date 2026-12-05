@@ -47,6 +47,9 @@ class DraftItem(CamelModel):
     signed_url: str
     thumb_url: str | None = None
     selected: bool = False
+    art_style: str | None = Field(
+        default=None, description="이 시안 생성 시의 그림체. 기존 시안은 null"
+    )
     orientation: Literal["landscape", "portrait"] = "landscape"
 
 
