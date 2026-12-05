@@ -14,6 +14,7 @@ from app.core.errors import register_error_handlers
 from app.core.queue import start_workers, stop_workers
 from app.core.static import SPAStaticFiles
 from app.schemas.error import ErrorResponse
+from app.services.job_service import recover_interrupted_jobs
 
 
 @asynccontextmanager
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     settings.static_dir.mkdir(parents=True, exist_ok=True)
     settings.output_dir.expanduser().mkdir(parents=True, exist_ok=True)
+    recover_interrupted_jobs()
     start_workers()
     start_scheduler()
     yield

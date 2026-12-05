@@ -4,9 +4,12 @@ import logging
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 
+from sqlalchemy import select
+
 from app.core.db import transaction
 from app.core.errors import (
     DomainError,
+    ErrorCode,
     JobInProgress,
     QuotaExceeded,
     SessionLocked,
@@ -39,6 +42,30 @@ def _cleanup(db, job_id: str) -> None:
 
 class JobCancelled(Exception):
     pass
+
+
+class _ServerRestarted(DomainError):
+    code = ErrorCode.INTERNAL_ERROR
+
+
+def recover_interrupted_jobs() -> int:
+    """단일 프로세스 시작 시 이전 프로세스가 남긴 작업 잠금과 기회를 복구한다.
+
+    워커 시작 전에만 호출한다. 이미지 호출을 자동 재전송하지 않는다.
+    """
+    from app.core.db import SessionLocal
+    from app.models import Job
+
+    with SessionLocal() as db:
+        jobs = db.scalars(select(Job).where(Job.status.in_(job_crud.ACTIVE))).all()
+        for job in jobs:
+            message = "서버가 재시작되어 작업이 중단됐습니다. 다시 시도해주세요."
+            if job.kind in {"draft", "blueprint"}:
+                message += " 기회는 차감되지 않았어요."
+            fail(db, job.id, _ServerRestarted(message))
+        if jobs:
+            log.warning("recovered %s interrupted jobs after server restart", len(jobs))
+        return len(jobs)
 
 
 def reserve(db, sess, kind: str, hint: dict):
