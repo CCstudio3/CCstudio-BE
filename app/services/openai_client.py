@@ -213,7 +213,9 @@ def build_split_prompt(
         ),
         "Output a transparent PNG containing just that layer's artwork.",
         "Hard constraints:",
-        "- Keep the exact art style, palette and lighting of the reference.",
+        "- Keep the exact rendering medium, art style, palette and lighting of the "
+        "selected draft. A photographic draft must remain photographic; "
+        "a hand-drawn draft must remain hand-drawn.",
         "- Solid, cuttable silhouettes with clean edges. No soft fades, no drop shadows,",
         "  no semi-transparent pixels, no thin strands thinner than 3mm at print size.",
         "- Remove every element that belongs to another layer. Leave those areas transparent.",
@@ -224,8 +226,10 @@ def build_split_prompt(
         "- Keep every subject COMPLETE with transparent padding on all sides. "
         "Never crop a head, foot, tail, plant or mirror at the canvas edge.",
         "- Do not add new objects, text, watermarks or borders.",
-        "- Simplify to large clean colour areas. No reflections, reflected people, "
-        "tiny leaves, individual hair strands, decorative microtexture or dappled shadows.",
+        "- Simplify cutting contours and busy decoration, not the rendering medium. "
+        "No reflections, reflected people, thin loose leaves, individual hair strands "
+        "or complex dappled shadows. Preserve photographic shading and materials "
+        "when the draft is photographic; do not repaint it as a cartoon.",
     ]
     width, _height, base = scene_dimensions(orientation)
     if allocation:
@@ -261,7 +265,7 @@ def build_split_prompt(
             "ground line, wide enough to take a server-added glue tab (up to 20mm deep)."
         )
     if style_prompt:
-        lines.append(f"Style reminder: {style_prompt}")
+        lines.append(f"Frozen visual style of the selected draft: {style_prompt}")
     if edit_note:
         lines.append(f"Requested change for this layer: {edit_note}")
     if correction:
@@ -301,7 +305,9 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
         "original canvas height, immediately below the base of the standing mirror or "
         "other main standing furniture, at the floor/wall contact. This exact line "
         "will separate the back wall ABOVE from the base ground BELOW. "
-        "Simplify leaves, fabric and lighting into large cuttable shapes. Omit "
+        "Simplify outer silhouettes into cuttable shapes while preserving the draft's "
+        "rendering medium, photographic materials or hand-drawn finish. Do not convert "
+        "photographic surfaces to flat illustration. Omit "
         "mirror reflections, reflected subjects, complex dappled shadows and tiny detail. "
         "Neither ground nor backdrop includes people or freestanding props. "
         "If a surface is occluded, describe how to complete it without deleting any object. "

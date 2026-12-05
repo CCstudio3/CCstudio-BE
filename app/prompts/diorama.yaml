@@ -50,9 +50,11 @@ craft: |
     ground texture. The backdrop has only the vertical or distant environment.
     People and freestanding objects belong to neither surface.
   - Every piece needs a flat-ish bottom edge wide enough to take a glue tab.
-  - Simplify the entire scene into large readable colour areas. Use a few rounded
-    leaf groups instead of individual leaves, broad hair masses instead of strands,
-    and calm plain surfaces instead of tiny texture, shine or dappled sunlight.
+  - Simplify the outer cutting silhouette: use a few rounded leaf groups instead
+    of individual leaves and broad hair masses instead of thin loose strands.
+    Omit reflections, intricate decoration and dappled shadows.
+    Surface rendering follows the SELECTED visual style. A flat paper piece can
+    carry a photograph: never force photorealistic artwork into flat cartoon colours.
 
 system: |
   You are generating artwork for a layered paper diorama (shadow box).
@@ -71,16 +73,31 @@ system: |
     Preserve natural proportions and the identities and number of people.
 
 # 처음부터 영문 상수로 둔다. 번역 호출 0회.
-# 특정 스튜디오나 작가 이름은 쓰지 않는다. 모델이 거절하기도 하고, 공모전에
-# 남의 IP를 흉내냈다는 말을 들을 이유가 없다. 화면에 보이는 한국어 이름은
-# catalog.yaml이 들고 있고, 여기는 그림의 성질만 적는다.
+# 카탈로그의 세 선택지를 구체적인 매체·윤곽·명암으로 구분한다.
+# 제작용 실루엣 단순화와 그림체를 분리해 실사가 삽화로 바뀌지 않게 한다.
 art_styles:
-  ghibli: >
-    Hand-painted storybook style. Soft watercolour skies, lush rounded foliage,
-    warm natural light, gentle outlines, muted earthy palette. Cosy and nostalgic.
-  disney: >
-    Bright modern cartoon style. Bold clean outlines, saturated cheerful colours,
-    simple rounded shapes, expressive friendly faces, flat even lighting.
-  realistic: >
-    Semi-realistic illustration. Accurate proportions and natural colours with
-    simplified detail and crisp readable edges, lit evenly from the front.
+  ghibli: |
+    Studio Ghibli-inspired hand-drawn 2D animation.
+    Use delicate organic pencil-and-ink contours, natural human proportions,
+    gently expressive faces, restrained cel shading and warm muted earth colours.
+    Backgrounds have soft hand-painted gouache and watercolour washes with broad
+    rounded foliage and a calm everyday atmosphere. Keep paper-cut silhouettes simple.
+    Preserve the reference person's identity, age, pose, clothing and accessories.
+    No 3D CGI, glossy plastic rendering, photorealism or oversized mascot features.
+  disney: |
+    Classic Disney-inspired hand-drawn 2D cel animation, not modern 3D animation.
+    Use clean flowing ink outlines, appealing rounded character design, expressive
+    eyes and brows, clear gestures, rich cheerful colours and crisp two- or three-tone
+    cel shading. Backgrounds are clean painted animation scenery with controlled detail.
+    Preserve recognisable facial features, age, pose, clothes and accessories while
+    stylising the reference person as a classic 2D animated character.
+    No 3D CGI, plastic toy surfaces, photorealism, sketchy watercolour characters or anime.
+  realistic: |
+    Photorealistic natural photograph with true-to-life human anatomy and proportions.
+    Preserve the real person's identity, facial features, age, pose, clothes and accessories.
+    Use believable skin, hair, fabric, plants and materials, natural camera colour and
+    broad soft even lighting. Keep subjects sharp and the background visually quiet.
+    Simplify outer cutting contours and busy decoration while retaining photographic
+    shading and material appearance. A photo printed on paper must still look like a photo.
+    No cartoon, anime, illustration, painted brushwork, drawn outlines, cel shading,
+    oversized animated eyes, 3D CGI or plastic skin.

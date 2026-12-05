@@ -18,6 +18,7 @@ from app.papercraft.constants import scene_dimensions
 from app.services.scene_plan import PLAN_POLICY
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
+STYLE_POLICY = "distinct-rendering-v1"
 
 
 @lru_cache
@@ -58,7 +59,16 @@ def build_draft_prompt(
     orientation: str = "landscape",
 ) -> str:
     """시안용. 순서 고정."""
-    parts = [system_instruction(), craft_brief(orientation), style_prompt(art_style)]
+    parts = [
+        system_instruction(),
+        craft_brief(orientation),
+        "Selected visual style (apply to EVERY person, prop and background):\n"
+        + style_prompt(art_style),
+        "If a reference image is supplied, use it for identity, pose, clothing and scene "
+        "content. Redraw the entire scene in the selected visual style; do not retain "
+        "a different rendering medium from the reference. Output scene artwork, "
+        "not a photograph of an assembled paper model.",
+    ]
     ratio = "3:4 portrait" if orientation == "portrait" else "4:3 landscape"
     parts.append(f"Use a {ratio} composition. Do not rotate the reference photograph.")
     parts.append(
@@ -111,9 +121,11 @@ def draft_hash(
     return input_hash(
         kind="draft",
         policy=PLAN_POLICY,
+        style_policy=STYLE_POLICY,
         orientation=orientation,
         asset=reference_asset_id or "",
         style=art_style or "",
+        rendering=style_prompt(art_style or ""),
         decoration=decoration,
         extra=extra_request if include_extra_request else "",
         layers=layer_count,
@@ -130,6 +142,7 @@ def blueprint_hash(
     return input_hash(
         kind="blueprint",
         backdrop_policy=PLAN_POLICY,
+        style_policy=STYLE_POLICY,
         draft=draft_id,
         layers=layer_count,
         target="all" if target_layer is None else target_layer,
@@ -143,6 +156,7 @@ def layer_hash(draft_id: str, layer_index: int, role: str, edit_text: str) -> st
     return input_hash(
         kind="layer",
         backdrop_policy=PLAN_POLICY,
+        style_policy=STYLE_POLICY,
         draft=draft_id,
         index=layer_index,
         role=role,
