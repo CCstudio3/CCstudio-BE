@@ -20,6 +20,7 @@ class Item:
     label: str = ""
     rotatable: bool = True
     tab_height: float = 20.0
+    group: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,8 +43,11 @@ class _Sheet:
     free: list[tuple[float, float, float, float]]  # (x, y, w, h)
 
 
-def _new_sheet(index: int) -> _Sheet:
-    return _Sheet(index=index, free=[(CUT_MARGIN, CUT_MARGIN, PRINTABLE[0], PRINTABLE[1])])
+def _new_sheet(index: int, bounds=None) -> _Sheet:
+    return _Sheet(
+        index=index,
+        free=[bounds or (CUT_MARGIN, CUT_MARGIN, PRINTABLE[0], PRINTABLE[1])],
+    )
 
 
 def free_rects(sheet: _Sheet) -> list[tuple[float, float, float, float]]:
@@ -113,7 +117,13 @@ def _try_place(sheet: _Sheet, item: Item) -> Placement | None:
     )
 
 
-def nest(items: list[Item], max_sheets: int = MAX_SHEETS) -> tuple[list[Placement], list[str]]:
+def nest(
+    items: list[Item],
+    max_sheets: int = MAX_SHEETS,
+    *,
+    bounds: tuple[float, float, float, float] | None = None,
+    preserve_order: bool = False,
+) -> tuple[list[Placement], list[str]]:
     """(배치 결과, 못 넣은 항목 id).
 
     구성품을 전부 먼저 앉히고, 지지대는 그 뒤에 남은 여백으로 들어간다. 명세가
@@ -127,8 +137,8 @@ def nest(items: list[Item], max_sheets: int = MAX_SHEETS) -> tuple[list[Placemen
         bulk = max(it.width, it.height) * it.width * it.height
         return (1 if it.kind == "support" else 0, -bulk)
 
-    ordered = sorted(items, key=order)
-    sheets: list[_Sheet] = [_new_sheet(0)]
+    ordered = items if preserve_order else sorted(items, key=order)
+    sheets: list[_Sheet] = [_new_sheet(0, bounds)]
     placements: list[Placement] = []
     leftover: list[str] = []
 
@@ -139,7 +149,7 @@ def nest(items: list[Item], max_sheets: int = MAX_SHEETS) -> tuple[list[Placemen
             if placed is not None:
                 break
         if placed is None and len(sheets) < max_sheets:
-            sheet = _new_sheet(len(sheets))
+            sheet = _new_sheet(len(sheets), bounds)
             sheets.append(sheet)
             placed = _try_place(sheet, item)
         if placed is None:

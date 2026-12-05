@@ -9,13 +9,16 @@ PDF가 나온다. 미리보기는 SVG, 인쇄물은 PDF다.
 """
 
 import base64
+import os
 from dataclasses import dataclass
+from functools import lru_cache
+from html import escape
 from pathlib import Path
 
 from app.papercraft.backdrop import Backdrop
-from app.papercraft.constants import A4, BACK_WING_DEPTH, PIECE_TAB_HEIGHT
+from app.papercraft.constants import A4, BACK_WING_DEPTH, CUT_MARGIN, PIECE_TAB_HEIGHT
 from app.papercraft.contour import outline, simplify, with_tab
-from app.papercraft.layout import SheetPlan
+from app.papercraft.layout import GROUP_TITLES, SheetPlan
 from app.papercraft.measure import load_mask
 from app.papercraft.nesting import Placement
 from app.papercraft.support import Support
@@ -26,6 +29,8 @@ LABEL_COLOR = "#444444"
 CUT_WIDTH = 0.4
 FOLD_WIDTH = 0.3
 LABEL_SIZE = 3.5
+GUIDE_COLOR = "#cec8d7"
+GUIDE_WIDTH = 0.12
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,16 @@ class Poly:
 @dataclass(frozen=True)
 class Dashed:
     """접는 선."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+
+
+@dataclass(frozen=True)
+class Guide:
+    """매우 얇은 영역 구분선. 재단선이나 접는 선이 아니다."""
 
     x1: float
     y1: float
@@ -72,7 +87,7 @@ class Glue:
     height: float
 
 
-Prim = Poly | Dashed | Label | Picture | Glue
+Prim = Poly | Dashed | Guide | Label | Picture | Glue
 
 
 def _rect(x: float, y: float, w: float, h: float) -> Poly:
@@ -86,7 +101,7 @@ def _piece_prims(p: Placement, image_path: str | None, tab_height: float) -> lis
         if image_path:
             out.append(Picture(path=image_path, x=p.x, y=p.y, width=p.width, height=p.height))
         out.append(_rect(p.x, p.y, p.width, p.height))
-        out.append(Label(p.x + 2.0, p.y + 5.0, p.label))
+        out.append(Label(p.x + 2.0, p.y + 5.0, p.label + " 밑판", 2.6))
         return out
 
     art_h = p.height - tab_height
@@ -106,7 +121,7 @@ def _piece_prims(p: Placement, image_path: str | None, tab_height: float) -> lis
             Label(
                 p.x + a[0] + 0.6,
                 p.y + a[1] + tab_height / 2 + 1,
-                p.label + " GLUE",
+                p.label + " 풀칠",
                 size=min(2.2, max(1.6, (b[0] - a[0]) / 4)),
             )
         )
@@ -169,7 +184,14 @@ def _back_prims(p: Placement, image_path: str | None) -> list[Prim]:
         out.append(Poly(((p.x + x1, p.y + y1), (p.x + x2, p.y + y2))))
     for x1, y1, x2, y2 in back.fold_lines:
         out.append(Dashed(p.x + x1, p.y + y1, p.x + x2, p.y + y2))
-    out.append(Label(p.x + BACK_WING_DEPTH + 2, p.y + back.height + PIECE_TAB_HEIGHT / 2, p.label))
+    out.append(
+        Label(
+            p.x + BACK_WING_DEPTH + 2,
+            p.y + back.height + PIECE_TAB_HEIGHT / 2,
+            p.label + " 뒷판",
+            2.6,
+        )
+    )
     return out
 
 
@@ -183,6 +205,37 @@ def build_drawing(
     images = images or {}
     by_id = {f"support-{s.piece_no}": s for s in plan.supports}
     prims: list[Prim] = []
+    sections = [section for section in plan.sections if section.sheet == sheet_index]
+    if sections:
+        prims += [
+            Label(
+                CUT_MARGIN,
+                CUT_MARGIN + 3.2,
+                f"종이 디오라마 · 도면 {sheet_index + 1} / {plan.sheets}",
+                3.2,
+            ),
+            Label(
+                CUT_MARGIN,
+                CUT_MARGIN + 8.0,
+                "실선: 자르기  |  점선: 접기  |  사선무늬: 풀칠  |  옅은 선: 영역 구분",
+                2.2,
+            ),
+            Label(
+                CUT_MARGIN,
+                CUT_MARGIN + 13.0,
+                "오리기 → 접착면 접기 → 밑판에 세우기 · "
+                "지지대 S번호를 같은 번호의 구성품과 짝지어요.",
+                2.2,
+            ),
+            Guide(CUT_MARGIN, CUT_MARGIN + 17, A4[0] - CUT_MARGIN, CUT_MARGIN + 17),
+        ]
+        for section in sections:
+            prims.extend(
+                [
+                    Label(section.x, section.y + 3.8, GROUP_TITLES[section.group], 2.8),
+                    Guide(section.x, section.y + 5.5, section.x + section.width, section.y + 5.5),
+                ]
+            )
     for p in plan.placements:
         if p.sheet != sheet_index:
             continue
@@ -225,10 +278,17 @@ def to_svg(prims: list[Prim], size: tuple[float, float] = A4) -> str:
                 f'x2="{prim.x2:.2f}" y2="{prim.y2:.2f}" '
                 f'stroke="{FOLD_COLOR}" stroke-width="{FOLD_WIDTH}" stroke-dasharray="2 2"/>'
             )
+        elif isinstance(prim, Guide):
+            parts.append(
+                f'<line class="layout-guide" x1="{prim.x1:.2f}" y1="{prim.y1:.2f}" '
+                f'x2="{prim.x2:.2f}" y2="{prim.y2:.2f}" '
+                f'stroke="{GUIDE_COLOR}" stroke-width="{GUIDE_WIDTH}"/>'
+            )
         elif isinstance(prim, Label):
             parts.append(
                 f'<text x="{prim.x:.2f}" y="{prim.y:.2f}" '
-                f'font-size="{prim.size}" fill="{LABEL_COLOR}">{prim.text}</text>'
+                f'font-family="sans-serif" font-size="{prim.size}" '
+                f'fill="{LABEL_COLOR}">{escape(prim.text)}</text>'
             )
         elif isinstance(prim, Picture):
             payload = base64.b64encode(Path(prim.path).read_bytes()).decode("ascii")
@@ -244,6 +304,22 @@ def to_svg(prims: list[Prim], size: tuple[float, float] = A4) -> str:
             )
     parts.append("</svg>")
     return "\n".join(parts)
+
+
+@lru_cache(maxsize=1)
+def _label_font() -> str:
+    """Embed the local Korean font; use ReportLab's Korean CID font on other hosts."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    font_path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "malgun.ttf"
+    if font_path.is_file():
+        pdfmetrics.registerFont(TTFont("CCStudioLabel", str(font_path)))
+        return "CCStudioLabel"
+    name = "HYSMyeongJo-Medium"
+    pdfmetrics.registerFont(UnicodeCIDFont(name))
+    return name
 
 
 def to_pdf(sheets: list[list[Prim]], out_path: Path, size: tuple[float, float] = A4) -> Path:
@@ -281,9 +357,14 @@ def to_pdf(sheets: list[list[Prim]], out_path: Path, size: tuple[float, float] =
                 c.setDash(2 * MM, 2 * MM)
                 c.line(prim.x1 * MM, flip(prim.y1), prim.x2 * MM, flip(prim.y2))
                 c.setDash()
+            elif isinstance(prim, Guide):
+                c.setStrokeColor(HexColor(GUIDE_COLOR))
+                c.setLineWidth(GUIDE_WIDTH * MM)
+                c.setDash()
+                c.line(prim.x1 * MM, flip(prim.y1), prim.x2 * MM, flip(prim.y2))
             elif isinstance(prim, Label):
                 c.setFillColor(HexColor(LABEL_COLOR))
-                c.setFont("Helvetica", prim.size * MM)
+                c.setFont(_label_font(), prim.size * MM)
                 c.drawString(prim.x * MM, flip(prim.y), prim.text)
             elif isinstance(prim, Picture):
                 c.drawImage(

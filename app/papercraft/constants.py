@@ -1,6 +1,6 @@
 """고정 치수. 프롬프트로 부탁하지 않고 코드 상수로 박는다. 단위는 전부 mm.
 
-A4 한 장에 가로형 레이어 두 개와 각각의 20mm 접착 탭이 들어가도록 축소한다.
+장면의 확정 인쇄 크기를 유지한다. 제목과 6mm 작업 간격은 배치에 반영한다.
 장면 캔버스는 가로:세로 4:3, 밑판은 기존 21:9 비율을 유지한다.
 """
 
@@ -9,8 +9,8 @@ CUT_MARGIN = 5.0  # 프린터 물리여백
 PRINTABLE = (A4[0] - 2 * CUT_MARGIN, A4[1] - 2 * CUT_MARGIN)  # 200 x 287
 
 PIECE_TAB_HEIGHT = 20.0  # 구성품 접착 탭 세로. 가로는 구성품 밑변 길이 그대로
-GUTTER = 3.0  # 배치물 사이 최소 간격
-LAYER_MAX_HEIGHT = (PRINTABLE[1] - GUTTER) / 2 - PIECE_TAB_HEIGHT  # 122mm
+GUTTER = 6.0  # 재단선 사이 약 6mm 확보. 선 두께를 포함해도 5mm 이상 남는다.
+LAYER_MAX_HEIGHT = 122.0  # 판 본체의 확정 치수. 배치 간격 변경으로 축소하지 않는다.
 SCENE_WIDTH = min(PRINTABLE[0], LAYER_MAX_HEIGHT * 4 / 3)  # 약 162.67mm
 BASE_PLATE = (SCENE_WIDTH, SCENE_WIDTH * 9 / 21)
 
@@ -30,6 +30,7 @@ MIN_PIECE_MM = 8.0  # 이보다 작은 덩어리는 노이즈로 보고 버린�
 MM_PER_INCH = 25.4
 PANEL_DPI = 300
 PANEL_SIZE_POLICY = "fixed-panels-v1"
+PRINT_LAYOUT_POLICY = "grouped-sections-6mm-v1"
 
 
 def scene_dimensions(orientation: str = "landscape"):

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.papercraft.constants import A4, CUT_MARGIN, PRINTABLE, SCENE_WIDTH, TARGET_SHEETS
+from app.papercraft.constants import A4, CUT_MARGIN, GUTTER, PRINTABLE, SCENE_WIDTH, TARGET_SHEETS
 from app.papercraft.layout import Piece, plan
 from app.papercraft.nesting import Item, nest, sheet_count
 
@@ -107,3 +107,49 @@ def test_a_support_never_pushes_a_piece_onto_a_later_sheet():
     support_sheets = {p.sheet for p in result.placements if p.kind == "support"}
     # 지지대가 구성품보다 앞선 장에만 몰려 있지 않다
     assert max(piece_sheets) <= max(support_sheets | piece_sheets)
+
+
+def test_grouped_sections_preserve_sizes_and_keep_six_mm_cutting_space():
+    pieces = [
+        Piece(1, 0, 91.5, 39.2, role="base"),
+        Piece(2, 1, 35, 100, object_kind="person"),
+        Piece(3, 1, 15, 28, object_kind="animal"),
+        Piece(4, 2, 38, 110),
+        Piece(5, 2, 20, 50),
+        Piece(6, 3, 91.5, 122, role="back"),
+    ]
+    result = plan(pieces)
+    result.require_complete()
+    assert {section.group for section in result.sections} == {
+        "panels",
+        "people",
+        "props",
+        "supports",
+    }
+    assert next(p for p in result.placements if p.item_id == "piece-2").width == 35
+    for a in result.placements:
+        for b in result.placements:
+            if a.sheet != b.sheet or a.item_id == b.item_id:
+                continue
+            gap_x = max(b.x - a.x - a.width, a.x - b.x - b.width)
+            gap_y = max(b.y - a.y - a.height, a.y - b.y - b.height)
+            assert max(gap_x, gap_y) >= GUTTER - 1e-6
+    for piece in result.placements:
+        expected = (
+            "panels"
+            if piece.kind in {"base", "back"}
+            else "people"
+            if piece.item_id == "piece-2"
+            else "supports"
+            if piece.kind == "support"
+            else "props"
+        )
+        assert any(
+            section.group == expected
+            and section.sheet == piece.sheet
+            and section.x <= piece.x + 1e-6
+            and section.y < piece.y
+            and section.x + section.width >= piece.x + piece.width - 1e-6
+            and section.y + section.height >= piece.y + piece.height - 1e-6
+            for section in result.sections
+        )

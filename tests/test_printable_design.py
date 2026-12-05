@@ -83,23 +83,31 @@ def illustrated_scene(folder: Path):
         image.save(path)
         role = kind if kind in {"base", "back"} else "mid"
         pieces.append(
-            Piece(number, 0 if role == "base" else 1, width, height, role=role, label=str(number))
+            Piece(
+                number,
+                0 if role == "base" else 1,
+                width,
+                height,
+                role=role,
+                label=str(number),
+                object_kind="person" if kind == "person" else "object",
+            )
         )
         images[f"piece-{number}"] = str(path)
     return pieces, images
 
 
-def test_realistic_small_design_and_all_four_supports_fit_one_sheet(tmp_path):
+def test_grouped_small_design_keeps_all_four_supports_and_tabs(tmp_path):
     pieces, images = illustrated_scene(tmp_path)
     sheet = plan(pieces)
-    assert sheet.sheets == 1
+    assert 1 <= sheet.sheets <= 3
     assert len(sheet.supports) == 4
     assert not sheet.leftover
-    prims = build_drawing(sheet, 0, images)
+    prims = [prim for index in range(sheet.sheets) for prim in build_drawing(sheet, index, images)]
     assert len([p for p in prims if isinstance(p, Glue)]) >= 12
     svg = to_svg(prims)
     assert "data:image/png;base64," in svg and "file:" not in svg
-    assert " GLUE" in svg and "S2" in svg
+    assert " 풀칠" in svg and "S2" in svg
     svgs_to_pdf(sheet, tmp_path / "complete.pdf", images)
 
 
@@ -182,7 +190,7 @@ def test_standing_layer_count_and_print_preview_contract(client, fake_ai, paused
         assert 'fill="url(#glue)"' in response.text
         assert "file:" not in response.text
         sheets.append(response.text)
-    assert any(" GLUE" in sheet for sheet in sheets)
+    assert any(" 풀칠" in sheet for sheet in sheets)
 
 
 @pytest.mark.parametrize("persistent", [False, True])

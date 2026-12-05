@@ -5,10 +5,10 @@
 3장으로 안 끝난다. 프론트가 "종이 4장이 필요해요"를 띄우면 된다.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.papercraft.backdrop import Backdrop
-from app.papercraft.constants import SUPPORT_SHRINK, TARGET_SHEETS
+from app.papercraft.constants import CUT_MARGIN, PRINTABLE, SUPPORT_SHRINK, TARGET_SHEETS
 from app.papercraft.nesting import Item, Placement, nest, sheet_count
 from app.papercraft.support import Support, build_support, needs_support
 from app.papercraft.tabs import tab_height_for, with_tab
@@ -28,11 +28,32 @@ class Piece:
     height_mm: float
     label: str = ""
     role: str = "mid"  # base | mid | back
+    object_kind: str = "object"
 
     @property
     def is_flat(self) -> bool:
         """밑판은 바닥에 눕는다. 세우지 않으므로 탭도 지지대도 없다."""
         return self.role == "base"
+
+
+PAGE_HEADER = 20.0
+SECTION_HEADER = 8.0
+GROUP_TITLES = {
+    "panels": "밑판 · 뒷판",
+    "people": "인물",
+    "props": "장식 · 구성품",
+    "supports": "지지대",
+}
+
+
+@dataclass(frozen=True)
+class Section:
+    group: str
+    sheet: int
+    x: float
+    y: float
+    width: float
+    height: float
 
 
 @dataclass
@@ -42,6 +63,7 @@ class SheetPlan:
     supports: list[Support] = field(default_factory=list)
     support_scale: float = 1.0
     leftover: list[str] = field(default_factory=list)
+    sections: list[Section] = field(default_factory=list)
 
     @property
     def over_target(self) -> bool:
@@ -70,6 +92,11 @@ def _items(pieces: list[Piece], supports: list[Support]) -> list[Item]:
                 # 레이어 그림은 돌려 찍으면 안 된다. 손님이 보는 방향이 있다.
                 rotatable=False,
                 tab_height=20.0 if p.role == "back" else tab_height_for(p.height_mm),
+                group="panels"
+                if p.role in {"base", "back"}
+                else "people"
+                if p.object_kind == "person"
+                else "props",
             )
         )
     for s in supports:
@@ -81,9 +108,63 @@ def _items(pieces: list[Piece], supports: list[Support]) -> list[Item]:
                 kind="support",
                 label=str(s.piece_no),
                 rotatable=True,
+                group="supports",
             )
         )
     return out
+
+
+def _grouped_layout(items: list[Item]) -> tuple[list[Placement], list[str], list[Section]]:
+    """Pack each category first, then pack its labelled blocks onto the sheets."""
+    blocks, contents, missing = [], {}, []
+    available_height = PRINTABLE[1] - PAGE_HEADER
+    for group in GROUP_TITLES:
+        members = [item for item in items if item.group == group]
+        if not members:
+            continue
+        minimum = max(min(i.width, i.height) if i.rotatable else i.width for i in members)
+        widths = sorted({max(minimum, w) for w in (45, 70, 95, 120, 150, PRINTABLE[0])})
+        best = None
+        for width in widths:
+            if width > PRINTABLE[0]:
+                continue
+            placed, leftover = nest(
+                members, bounds=(0.0, 0.0, width, available_height - SECTION_HEADER)
+            )
+            chunks = []
+            for page in range(sheet_count(placed)):
+                chunk = [p for p in placed if p.sheet == page]
+                w = max(45.0, max(p.x + p.width for p in chunk))
+                h = max(p.y + p.height for p in chunk) + SECTION_HEADER
+                chunks.append((w, h, chunk))
+            score = (len(leftover), len(chunks), sum(w * h for w, h, _chunk in chunks))
+            if best is None or score < best[0]:
+                best = score, chunks, leftover
+        if best is None:
+            missing.extend(item.id for item in members)
+            continue
+        _score, chunks, leftover = best
+        missing.extend(leftover)
+        for index, (width, height, chunk) in enumerate(chunks):
+            block_id = f"{group}-{index}"
+            blocks.append(Item(block_id, width, height, kind="section", rotatable=False))
+            contents[block_id] = group, chunk
+    placed_blocks, leftover_blocks = nest(
+        blocks,
+        bounds=(CUT_MARGIN, CUT_MARGIN + PAGE_HEADER, PRINTABLE[0], available_height),
+        preserve_order=True,
+    )
+    placements, sections = [], []
+    for block in placed_blocks:
+        group, chunk = contents[block.item_id]
+        sections.append(Section(group, block.sheet, block.x, block.y, block.width, block.height))
+        placements.extend(
+            replace(p, sheet=block.sheet, x=block.x + p.x, y=block.y + SECTION_HEADER + p.y)
+            for p in chunk
+        )
+    for block_id in leftover_blocks:
+        missing.extend(p.item_id for p in contents[block_id][1])
+    return placements, missing, sections
 
 
 def build_supports(pieces: list[Piece], scale: float = 1.0) -> list[Support]:
@@ -99,7 +180,7 @@ def plan(pieces: list[Piece]) -> SheetPlan:
     """배치 한 번, 넘치면 지지대를 줄여 한 번 더. 두 번이면 끝낸다."""
     for scale in (1.0, SUPPORT_SHRINK):
         supports = build_supports(pieces, scale=scale)
-        placements, leftover = nest(_items(pieces, supports))
+        placements, leftover, sections = _grouped_layout(_items(pieces, supports))
         sheets = sheet_count(placements)
         result = SheetPlan(
             sheets=sheets,
@@ -107,6 +188,7 @@ def plan(pieces: list[Piece]) -> SheetPlan:
             supports=supports,
             support_scale=scale,
             leftover=leftover,
+            sections=sections,
         )
         if sheets <= TARGET_SHEETS and not leftover:
             return result

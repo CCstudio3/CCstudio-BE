@@ -8,7 +8,7 @@ from app.papercraft.contour import outline
 from app.papercraft.layout import LayoutError, Piece, plan
 from app.papercraft.measure import Mask
 from app.papercraft.nesting import Placement
-from app.papercraft.render import Dashed, Poly, build_drawing, svgs_to_pdf
+from app.papercraft.render import Dashed, Picture, Poly, build_drawing, svgs_to_pdf
 from app.services.pipeline import measure_layer
 
 
@@ -36,8 +36,9 @@ def test_triangle_is_cut_along_its_sloping_sides(tmp_path):
 def test_concave_outline_keeps_the_notch(tmp_path):
     prims = drawing(tmp_path, [(5, 5), (35, 5), (35, 65), (95, 65), (95, 95), (5, 95)])
     cut = next(p for p in prims if isinstance(p, Poly))
-    # A4 배치 여백 5mm + 원본 그림의 오목한 꼭짓점 (36, 65).
-    assert any(abs(x - 41) < 1 and abs(y - 70) < 1 for x, y in cut.points)
+    picture = next(p for p in prims if isinstance(p, Picture))
+    # The concave source corner survives regardless of the section's page position.
+    assert any(abs(x - picture.x - 36) < 1 and abs(y - picture.y - 65) < 1 for x, y in cut.points)
 
 
 def test_narrow_bottom_gets_a_cuttable_tab(tmp_path):
@@ -84,7 +85,7 @@ def test_oversized_and_empty_plans_never_publish_a_pdf(tmp_path):
         assert not output.exists()
 
 
-def test_two_full_size_layers_and_tabs_fit_one_a4_without_distorting_ratio():
+def test_two_full_size_layers_keep_their_ratio_instead_of_shrinking_for_headers_and_gaps():
     sheet = plan(
         [
             Piece(1, 1, SCENE_WIDTH, LAYER_MAX_HEIGHT),
@@ -93,7 +94,8 @@ def test_two_full_size_layers_and_tabs_fit_one_a4_without_distorting_ratio():
     )
     layers = [p for p in sheet.placements if p.kind in {"piece", "back"}]
     assert len(layers) == 2
-    assert layers[0].sheet == layers[1].sheet == 0
+    assert {p.sheet for p in layers} == {0, 1}
+    assert all(p.height - p.tab_height == pytest.approx(LAYER_MAX_HEIGHT) for p in layers)
     assert SCENE_WIDTH / LAYER_MAX_HEIGHT == pytest.approx(4 / 3)
 
 

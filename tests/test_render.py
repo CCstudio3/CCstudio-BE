@@ -12,7 +12,15 @@ from PIL import Image, ImageDraw
 from app.papercraft.constants import SCENE_WIDTH
 from app.papercraft.layout import Piece, plan
 from app.papercraft.measure import components, load_mask, measure_pieces, px_to_mm
-from app.papercraft.render import build_drawing, render_sheet_svg, svgs_to_pdf
+from app.papercraft.render import (
+    CUT_WIDTH,
+    GUIDE_WIDTH,
+    Guide,
+    Label,
+    build_drawing,
+    render_sheet_svg,
+    svgs_to_pdf,
+)
 
 W, H = 1024, 722  # 21:14.8 가로, 명세의 A5 가로 비율
 
@@ -114,6 +122,24 @@ def test_drawing_has_no_primitives_for_an_empty_sheet(scene, tmp_path):
     pieces = [Piece(no=1, layer_index=0, width_mm=200.0, height_mm=86.0, role="base", label="1")]
     result = plan(pieces)
     assert build_drawing(result, 99) == []
+
+
+def test_sheet_has_korean_section_labels_and_light_guides_outside_artwork():
+    result = plan([Piece(1, 1, 30, 90, object_kind="person")])
+    drawing = build_drawing(result, 0)
+    assert any(isinstance(p, Label) and p.text == "인물" for p in drawing)
+    assert any(isinstance(p, Label) and "실선: 자르기" in p.text for p in drawing)
+    assert any(isinstance(p, Label) and "지지대 S번호" in p.text for p in drawing)
+    guides = [p for p in drawing if isinstance(p, Guide)]
+    assert guides and GUIDE_WIDTH < CUT_WIDTH / 2
+    for guide in guides:
+        for piece in result.placements:
+            assert not (
+                piece.y < guide.y1 < piece.y + piece.height
+                and guide.x1 < piece.x + piece.width
+                and guide.x2 > piece.x
+            )
+    assert 'class="layout-guide"' in render_sheet_svg(result, 0)
 
 
 def test_crop_pieces_writes_one_png_per_piece(scene, tmp_path):

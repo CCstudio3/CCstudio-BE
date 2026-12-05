@@ -56,7 +56,7 @@ def test_backdrop_needs_no_separate_support_and_art_keeps_its_size(tmp_path):
     assert 'stroke-dasharray="2 2"' in svg
 
 
-def test_backdrop_and_mid_layer_share_one_sheet_even_with_wings():
+def test_full_size_backdrop_and_mid_layer_keep_sizes_when_spacing_requires_two_sheets():
     result = plan(
         [
             Piece(1, 1, SCENE_WIDTH, LAYER_MAX_HEIGHT),
@@ -66,7 +66,8 @@ def test_backdrop_and_mid_layer_share_one_sheet_even_with_wings():
     result.require_complete()
     artwork = [p for p in result.placements if p.kind in {"piece", "back"}]
     assert len(artwork) == 2
-    assert {p.sheet for p in artwork} == {0}
+    assert {p.sheet for p in artwork} == {0, 1}
+    assert all(p.height == LAYER_MAX_HEIGHT + PIECE_TAB_HEIGHT for p in artwork)
 
 
 def test_fragmented_background_stays_separate_and_cannot_receive_wings(storage_root):
