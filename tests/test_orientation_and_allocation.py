@@ -1,4 +1,6 @@
+import base64
 import json
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
@@ -204,8 +206,14 @@ def test_many_quota_grants_do_not_change_scene_allocation(client, fake_ai, pause
 
 
 def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, monkeypatch):
+    from PIL import Image
+
     path = tmp_path / "layer.png"
-    path.write_bytes(_png([(0, 0, 100, 100)]))
+    image = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    image.paste((0, 0, 0, 255), (20, 20, 100, 100))
+    image.putpixel((110, 110), (0, 0, 0, 128))
+    image.save(path)
+    original = path.read_bytes()
     scene = ScenePlan(
         ground="sand",
         backdrop="sky",
@@ -228,6 +236,9 @@ def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, m
         "merged_person_ids": [],
         "unexpected_content": [],
         "resized_ids": [],
+        "observed_objects": [
+            {"id": "p1", "bounds": {"x": 0.1, "y": 0.1, "width": 0.4, "height": 0.6}}
+        ],
     }
 
     def create(**kwargs):
@@ -240,6 +251,24 @@ def test_layer_review_compares_reference_and_layer_and_validates_ids(tmp_path, m
     assert openai_client.review_layer(str(path), str(path), scene, 1).correction() == ""
     content = calls[0]["input"][0]["content"]
     assert [part["type"] for part in content] == ["input_text", "input_image", "input_image"]
+    assert content[0]["text"].startswith(prompt.project_context())
+    assert "observed_objects" in calls[0]["text"]["format"]["schema"]["required"]
+    assert "their absence from this artwork is not a defect" in content[0]["text"]
+    for part in content[1:]:
+        assert part["detail"] == "high"
+        payload = base64.b64decode(part["image_url"].split(",", 1)[1])
+        with Image.open(BytesIO(payload)) as visible:
+            assert visible.mode == "RGB"
+            assert visible.getpixel((0, 0)) == (255, 255, 255)
+            assert visible.getpixel((30, 30)) == (0, 0, 0)
+            assert visible.getpixel((110, 110)) == (127, 127, 127)
+    assert path.read_bytes() == original
+    data["observed_objects"] = []
+    with pytest.raises(UpstreamFailed):
+        openai_client.review_layer(str(path), str(path), scene, 1)
+    data["observed_objects"] = [
+        {"id": "p1", "bounds": {"x": 0.1, "y": 0.1, "width": 0.4, "height": 0.6}}
+    ]
     data["missing_ids"] = ["not-assigned"]
     with pytest.raises(UpstreamFailed):
         openai_client.review_layer(str(path), str(path), scene, 1)
@@ -304,6 +333,8 @@ def test_scene_planner_uses_vision_and_rejects_incomplete_allocation(tmp_path, m
     schema = calls[0]["text"]["format"]["schema"]
     assert schema["$defs"]["SceneObject"]["properties"]["layer_index"]["maximum"] == 2
     instructions = calls[0]["input"][0]["content"][0]["text"]
+    assert instructions.startswith(prompt.project_context())
+    assert "return a JSON assembly plan" in instructions
     assert "NEVER assign held items their own entry" in instructions
     assert "Mirrors MUST be their own" in instructions
     with pytest.raises(UpstreamFailed):

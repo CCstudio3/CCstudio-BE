@@ -82,6 +82,49 @@ def save_sheet_previews(
     return paths
 
 
+def save_assembly_previews(layers: list[dict], session_id: str, bp_id: str) -> dict[str, str]:
+    from app.papercraft.assembly import AssemblyPiece, render_assembly
+
+    orientation = layers[0].get("orientation", "landscape")
+    width, height, base = scene_dimensions(orientation)
+    parts = []
+    for layer in layers:
+        for piece in layer["pieces"]:
+            w, h = piece["widthMm"], piece["heightMm"]
+            x = 0.0
+            if layer["role"] == "mid":
+                # Centre the measured silhouette on its own reference position.
+                reference = piece.get("referenceBounds")
+                target = piece.get("targetSizeMm")
+                if reference and target:
+                    canvas_width = target["width"] / reference["width"]
+                    x = (reference["x"] + reference["width"] / 2) * canvas_width - w / 2
+                    x -= (canvas_width - width) / 2
+                else:
+                    x = piece.get("xMm", 0.0)
+                x = max(0, min(width - w, x))
+            parts.append(
+                AssemblyPiece(
+                    layer=layer["index"],
+                    role=layer["role"],
+                    width=w,
+                    height=h,
+                    x=x,
+                    image_path=str(storage_path(piece["cropPath"])),
+                )
+            )
+    paths = {}
+    for name, exploded in (("assembled", False), ("exploded", True)):
+        rel = f"{session_id}/blueprints/{bp_id}/{name}.svg"
+        dest = storage_path(rel)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(
+            render_assembly(parts, width, height, base[1], exploded=exploded), encoding="utf-8"
+        )
+        paths[name] = rel
+    return paths
+
+
 def measure_layer(
     layer_rel: str,
     session_id: str,
@@ -216,6 +259,7 @@ def pieces_from_layers(layers: list[dict]) -> tuple[list[Piece], dict[str, str]]
                     height_mm=item["heightMm"],
                     label=str(no),
                     role=layer["role"],
+                    object_kind=item.get("objectKind", "object"),
                 )
             )
             images[f"piece-{no}"] = str(storage_path(item["cropPath"]))
@@ -237,6 +281,10 @@ def layer_dicts(db, blueprint_id: str) -> list[dict]:
 
     bp = blueprint_crud.get(db, blueprint_id)
     draft = draft_crud.get(db, bp.draft_id)
+    kinds = {
+        obj["id"]: obj["kind"]
+        for obj in loads(bp.spec_json).get("scenePlan", {}).get("objects", [])
+    }
 
     return [
         {
@@ -244,7 +292,15 @@ def layer_dicts(db, blueprint_id: str) -> list[dict]:
             "role": layer.role,
             "imagePath": layer.image_path,
             "orientation": draft.orientation,
-            "pieces": json.loads(layer.pieces_json or "[]"),
+            "pieces": [
+                {
+                    **piece,
+                    "objectKind": kinds.get(
+                        piece.get("objectId"), piece.get("objectKind", "object")
+                    ),
+                }
+                for piece in json.loads(layer.pieces_json or "[]")
+            ],
         }
         for layer in blueprint_crud.layers(db, blueprint_id)
     ]

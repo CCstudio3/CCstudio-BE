@@ -20,6 +20,7 @@ import base64
 import logging
 import time
 from contextlib import ExitStack
+from io import BytesIO
 from pathlib import Path
 
 from openai import APIConnectionError, APIStatusError
@@ -27,8 +28,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.core.errors import UpstreamFailed
-from app.papercraft.constants import scene_dimensions
-from app.services.prompt import craft_brief, edit_contract
+from app.services.prompt import craft_brief, edit_contract, layer_task, project_context, review_task
 from app.services.scene_plan import LayerReview, ScenePlan
 
 log = logging.getLogger(__name__)
@@ -212,75 +212,23 @@ def build_split_prompt(
     edit_history: list[str] | None = None,
 ) -> str:
     """분리 프롬프트. 테스트에서 문자열만 따로 확인할 수 있게 밖으로 뺐다."""
-    where = {
-        "base": "the ground plane the whole scene stands on",
-        "mid": "the standing elements in the middle ground",
-        "back": "the rearmost environmental background behind every standing object",
-    }.get(role, "the middle ground")
-
     lines = [
         craft_brief(orientation),
-        "",
-        (
-            "Extract the SEPARATE ground base (not counted as a standing layer)."
-            if role == "base"
-            else f"From the reference image, extract standing layer {layer_index} "
-            f"of {layer_count}: {where}."
-        ),
-        "Output a transparent PNG containing just that layer's artwork.",
-        "Hard constraints:",
-        "- Keep the exact rendering medium, art style, palette and lighting of the "
-        "selected draft. A photographic draft must remain photographic; "
-        "a hand-drawn draft must remain hand-drawn.",
-        "- Solid, cuttable silhouettes with clean edges. No soft fades, no drop shadows,",
-        "  no semi-transparent pixels, no thin strands thinner than 3mm at print size.",
-        "- Remove every element that belongs to another layer. Leave those areas transparent.",
-        "- One layer can contain MULTIPLE separate cut-out pieces. Never omit assigned objects.",
-        "- Each person is ONE complete connected cut-out; do not split head, limbs or clothing.",
-        "- Preserve every assigned object and each person's identity, pose, clothes and scale.",
-        "- Do not merge different people or glue a person to a prop with a ground strip.",
-        "- Keep every subject COMPLETE with transparent padding on all sides. "
-        "Never crop a head, foot, tail, plant or mirror at the canvas edge.",
-        "- Do not add new objects, text, watermarks or borders.",
-        "- Simplify cutting contours and busy decoration, not the rendering medium. "
-        "No reflections, reflected people, thin loose leaves, individual hair strands "
-        "or complex dappled shadows. Preserve photographic shading and materials "
-        "when the draft is photographic; do not repaint it as a cartoon.",
+        f"CURRENT OUTPUT: {role} artwork, storage layer {layer_index}; "
+        f"the complete design has {layer_count} standing layers PLUS a separate base.",
+        layer_task(role, orientation),
+        "OUTPUT FORMAT: transparent RGBA PNG on the original full canvas. "
+        "Opaque artwork inside the requested silhouettes or surface rectangle; "
+        "fully transparent alpha outside. No white/black matte, checkerboard, "
+        "blurred halo, glow, vignette or soft drop shadow.",
+        "STYLE: keep the exact rendering medium, palette, materials and lighting "
+        "of the accepted draft. A photographic draft remains photographic; "
+        "a hand-drawn draft remains hand-drawn. Simplify only fragile outer contours "
+        "and distracting micro-detail; do not restyle or redesign the scene.",
+        "Do not add new objects, text, watermarks, cut lines, fold lines or labels.",
     ]
-    width, height, base = scene_dimensions(orientation)
     if allocation:
-        lines.append(allocation)
-    if role == "back":
-        lines.append(
-            "- Extract only the actual farthest background: sky, distant landscape, or wall. "
-            "Exclude all people, potted plants, furniture, and freestanding foreground "
-            "or middle-ground objects. Do not flatten or combine those objects into this panel."
-        )
-        lines.append(
-            "- Complete the backdrop as if nothing had ever stood in front of it. "
-            "Fill in what the foreground was hiding."
-        )
-        lines.append(
-            "- It must be ONE wide unbroken panel spanning the full width of the "
-            f"frame, printed at a FIXED {width:.1f}mm wide by {height:.1f}mm tall, "
-            "with flat vertical sides "
-            "and a flat bottom edge. Leave room outside the artwork for server-added wings; "
-            "do not include wings or tabs in this image."
-        )
-    if role == "base":
-        lines.append(
-            "- Draw ONE single rectangular ground-only strip BELOW the shared cut line, "
-            "spanning the frame width, with transparent space above the strip. "
-            "Do not move it to the center or draw standing objects. The server crops "
-            "this strip into a 21:9 base panel. "
-            f"It is printed at {base[0]:.0f} by {base[1]:.0f}mm. "
-            "It must be one unbroken rectangle, not several separate patches."
-        )
-    if role == "mid":
-        lines.append(
-            "- Each standing element must have a flat bottom edge resting on the "
-            "ground line, wide enough to take a server-added glue tab (up to 20mm deep)."
-        )
+        lines.append("IMMUTABLE OBJECT ALLOCATION AND SHARED CUT LINE:\n" + allocation)
     if style_prompt:
         lines.append(f"Frozen visual style of the selected draft: {style_prompt}")
     if existing_layer:
@@ -304,7 +252,10 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
     """구성품 배정과 원본 시안의 상대 영역을 저장한다. mm 환산은 서버가 한다."""
     payload = base64.b64encode(Path(draft_path).read_bytes()).decode("ascii")
     instruction = (
-        f"Plan a paper diorama with {layer_count} STANDING layers from this exact draft. "
+        project_context()
+        + "\n\nTask for THIS call: analyse the draft and return a JSON assembly plan, "
+        "not artwork or an assembled-model image. "
+        + f"Plan a paper diorama with {layer_count} STANDING layers from this exact draft. "
         "The horizontal ground base is EXTRA and is NOT included in this count. "
         "Inventory EVERY visible person and distinct freestanding object, including small props. "
         "Assign each to exactly one middle layer_index, numbered 1 (nearest) through "
@@ -333,6 +284,9 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
         "backdrop describes ONLY the distant/vertical environment for the last layer. "
         "ground_boundary identifies the visible ground/horizon or floor/wall boundary "
         "with a clear description and approximate percentage from the top of the draft. "
+        "Use the actual wall-to-floor contact, not feet, pot bottoms, a shadow or wood grain. "
+        "If the wall has skirting/baseboard, the floor starts at its LOWER edge; "
+        "omit that trim when reconstructing the backdrop and continue the wall instead. "
         "ground_boundary_y is that SAME cut line as a fraction from 0 to 1 of the "
         "original canvas height, immediately below the base of the standing mirror or "
         "other main standing furniture, at the floor/wall contact. This exact line "
@@ -380,6 +334,60 @@ def plan_scene(draft_path: str, layer_count: int) -> ScenePlan:
         raise UpstreamFailed("시안의 구성품 배정이 올바르지 않습니다. 다시 생성해주세요.") from exc
 
 
+def build_review_prompt(
+    scene: ScenePlan,
+    index: int,
+    role: str = "mid",
+    edit_requests: list[str] | None = None,
+) -> str:
+    lines = [
+        project_context(),
+        "TASK: inspect artwork, not an assembled model. Image A is the accepted "
+        f"source draft; image B is the generated {role} layer. Return JSON only. "
+        "Inspect B against this role's content contract, not against the complete scene. "
+        "Images are composited on white for inspection: surrounding white space is "
+        "the transparent cutting margin, not a white wall or another object.",
+        "For a middle layer, observed_objects lists EVERY visibly present assigned "
+        "assembly with its exact assigned id and its tight silhouette bounds in IMAGE B "
+        "as x, y, width, height fractions of B's full canvas (top-left origin). "
+        "Locate the actual matching subject visually; NEVER copy bounds from image A "
+        "or from the plan, and never infer identity from the subject's output position "
+        "or size. Different people, animals and props may have moved during extraction. "
+        "Do not include missing objects or unassigned objects. For base/back, "
+        "observed_objects is empty. These observations bind each cut-out to its print size.",
+        "Glue tabs, wings and supports are added later by the server; their absence "
+        "from this artwork is not a defect. Omit tiny reflections, hair/leaf details "
+        "and complex shadows; those are intentional simplifications. "
+        "Do not report an issue merely because a subject was partly occluded in A. "
+        "Return empty arrays when the requested content is present and usable.",
+        review_task(role),
+        "SHARED PLAN (only the current role is being checked):\n" + scene.instructions(index, role),
+    ]
+    if edit_requests:
+        lines.append(
+            "Authorized changes in chronological order:\n"
+            + "\n".join(edit_requests)
+            + "\nDo not reject intentional size, colour, appearance or pose changes requested "
+            "above merely because they differ from Image A. Later requests override earlier "
+            "ones only on the affected attribute. Still require every assigned assembly "
+            "unit, correct layer allocation, complete silhouettes and no merged subjects."
+        )
+    return "\n\n".join(lines)
+
+
+def _review_image(path: str) -> str:
+    """Send visible artwork, excluding hidden RGB beneath transparent pixels."""
+    from PIL import Image
+
+    with Image.open(path) as source:
+        rgba = source.convert("RGBA")
+        visible = Image.new("RGBA", rgba.size, "white")
+        visible.alpha_composite(rgba)
+        output = BytesIO()
+        visible.convert("RGB").save(output, format="PNG")
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+
 def review_layer(
     draft_path: str,
     layer_path: str,
@@ -389,52 +397,20 @@ def review_layer(
     edit_requests: list[str] | None = None,
 ) -> LayerReview:
     """시안과 분리 이미지를 비교한다. 개수 차이만으로 누락을 판정하지 않는다."""
-    instruction = (
-        f"Image A is the original diorama draft; image B is the generated {role} layer. "
-        "Check ONLY the assigned assembly units listed below against B. "
-        "Use missing_ids ONLY for assigned content visibly absent from B. "
-        "Names and connected pixel component counts need not be equal: a plant and its "
-        "pot may form one assembly, held/worn items belong to their person, and tiny "
-        "decorative marks are not independent objects. Do not reject solely due to counts. "
-        "Use split_person_ids when an assigned human or animal has disconnected body parts "
-        "or is cut into multiple independent pieces. Use merged_person_ids when distinct "
-        "people/animals or freestanding props have been merged into one cut-out. "
-        "A person's held phone, clothes, hair, glasses and accessories MUST stay attached "
-        "and are NOT a merged-person defect. Subject identities and anatomical proportions "
-        "must match the reference. The server corrects absolute print sizes from frozen "
-        "reference bounds; do not reject solely for uniform scale or padding changes. "
-        "resized_ids lists ONLY assigned objects explicitly requested to become larger, "
-        "smaller, taller, shorter or wider in the CURRENT (last) edit request. "
-        "Do not list an object just because the generated pixels changed size. "
-        "With no current size request, resized_ids MUST be empty. "
-        "unexpected_content lists only visible unassigned objects or "
-        "a floor/wall/background strip joining standing subjects. Background is transparent. "
-        "Return empty arrays when all assigned content is present and cuttable. "
-        "Do not report an issue merely because an object is partly occluded in reference A. "
-        "For a base layer, all ID arrays must be empty: inspect ONLY whether "
-        "it contains clean simplified horizontal ground below the shared boundary, "
-        "without people, mirrors, plants, reflections or wall scenery. "
-        "For a back layer, all ID arrays must be empty: inspect whether it "
-        "contains ONLY the simplified wall/distant environment above the boundary. "
-        "A mirror assigned as an object MUST NOT remain painted into the backdrop. "
-        "Report such content in unexpected_content. Do not demand original tiny "
-        "reflections, intricate textures or dappled shadows; these must be omitted. "
-        "Assigned units: " + scene.instructions(index, role)
-    )
-    if edit_requests:
-        instruction += (
-            "\nAuthorized changes in chronological order: "
-            + "\n".join(edit_requests)
-            + "\nDo not reject intentional size, colour, appearance or pose changes requested "
-            "above merely because they differ from Image A. Later requests override earlier "
-            "ones only on the affected attribute. Still require every assigned assembly "
-            "unit, correct layer allocation, complete silhouettes and no merged subjects."
-        )
+    instruction = build_review_prompt(scene, index, role, edit_requests)
     content = [{"type": "input_text", "text": instruction}]
     for path in (draft_path, layer_path):
-        payload = base64.b64encode(Path(path).read_bytes()).decode("ascii")
-        content.append({"type": "input_image", "image_url": f"data:image/png;base64,{payload}"})
+        payload = _review_image(path)
+        content.append(
+            {
+                "type": "input_image",
+                "image_url": f"data:image/png;base64,{payload}",
+                "detail": "high",
+            }
+        )
     client = _client()
+    schema = LayerReview.model_json_schema()
+    schema["required"] = list(schema["properties"])
 
     def call():
         return client.responses.create(
@@ -446,15 +422,19 @@ def review_layer(
                     "type": "json_schema",
                     "name": "diorama_layer_review",
                     "strict": True,
-                    "schema": LayerReview.model_json_schema(),
+                    "schema": schema,
                 }
             },
-            max_output_tokens=1500,
+            max_output_tokens=6000,
         )
 
     response = _retry("구성품 누락 검사", call)
     try:
         review = LayerReview.model_validate_json(response.output_text).validate_ids(scene, index)
+        if role == "mid" and {obj.id for obj in review.observed_objects} != (
+            {obj.id for obj in scene.assigned(index)} - set(review.missing_ids)
+        ):
+            raise ValueError("생성 이미지의 구성품별 위치가 누락됐습니다.")
         if review.resized_ids and not edit_requests:
             raise ValueError("크기 수정 요청 없이 구성품 크기를 변경할 수 없습니다.")
         return review

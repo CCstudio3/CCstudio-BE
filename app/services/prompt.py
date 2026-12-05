@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from app.papercraft.constants import PANEL_SIZE_POLICY, scene_dimensions
+from app.papercraft.constants import PANEL_SIZE_POLICY, PRINT_LAYOUT_POLICY, scene_dimensions
 from app.services.scene_plan import PLAN_POLICY
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts" / "diorama.yaml"
@@ -56,6 +56,11 @@ def system_instruction() -> str:
     return _prompts()["system"].strip()
 
 
+def project_context() -> str:
+    """생성·수정·분석·검사 호출마다 반복하는 공통 제작 목적."""
+    return _prompts()["project"].strip()
+
+
 def craft_brief(orientation: str = "landscape") -> str:
     """종이 디오라마가 무엇이고 어떻게 조립되는지.
 
@@ -63,7 +68,7 @@ def craft_brief(orientation: str = "landscape") -> str:
     분리 호출에 이 설명이 없으면 "그림을 예쁘게 그리는 일"로 알아듣고 오릴 수 없는
     실루엣을 만든다.
     """
-    brief = _prompts().get("craft", "").strip()
+    brief = project_context() + "\n\n" + _prompts().get("craft", "").strip()
     width, height, base = scene_dimensions(orientation)
     return brief + (
         f"\n\nPrinted artwork envelope: at most {width:.1f}mm wide by "
@@ -79,6 +84,20 @@ def craft_brief(orientation: str = "landscape") -> str:
 
 def style_prompt(art_style: str) -> str:
     return (_prompts().get("art_styles") or {}).get(art_style, "").strip()
+
+
+def layer_task(role: str, orientation: str = "landscape") -> str:
+    """밑판·중간 구성품·뒷판의 서로 다른 생성 지시를 조립한다."""
+    width, height, base = scene_dimensions(orientation)
+    return (
+        _prompts()["layer_tasks"][role]
+        .strip()
+        .format(width=width, height=height, base_width=base[0], base_height=base[1])
+    )
+
+
+def review_task(role: str) -> str:
+    return _prompts()["review_tasks"][role].strip()
 
 
 def build_draft_prompt(
@@ -110,7 +129,11 @@ def build_draft_prompt(
     ratio = "3:4 portrait" if orientation == "portrait" else "4:3 landscape"
     parts.append(f"Use a {ratio} composition. Do not rotate the reference photograph.")
     parts.append(
-        "Preserve every person and every distinct reference object and requested scene object. "
+        "Preserve every person and every distinct reference object and requested scene object "
+        "unless the user explicitly asks to remove or replace that specific entity. "
+        "No extra request means preserve the full reference inventory. An additive request "
+        "means retain that inventory AND add the requested content. A style, theme, colour "
+        "or orientation change is not permission to omit people, animals or objects. "
         "Keep each person's head, torso, arms, clothing and legs together as ONE complete "
         "standing cut-out. Do not remove a person or prop to simplify the layer count. "
         "A layer is a depth group and can contain MULTIPLE independent cut-out pieces. "
@@ -126,7 +149,8 @@ def build_draft_prompt(
         f"Plan exactly {layer_count} standing layers, EXCLUDING the separate ground base: "
         f"{layer_count - 1} groups of upright middle-ground objects, and one vertical "
         "distant backdrop. Make the ground/backdrop boundary clear. "
-        "Keep all scene objects even when several share a depth group."
+        "Keep all scene objects even when several share a depth group, except entities "
+        "explicitly removed by an accepted user request."
     )
     if revision:
         parts.append(edit_contract(previous_requests or [], extra_request_en))
@@ -142,6 +166,17 @@ def input_hash(**parts: object) -> str:
     """
     normalized = "|".join(f"{k}={str(v).strip()}" for k, v in sorted(parts.items()))
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _craft_hash() -> str:
+    """공통 제작 설명이 바뀌면 이전 프롬프트 결과를 재사용하지 않는다."""
+    return input_hash(
+        project=project_context(),
+        craft=_prompts().get("craft", ""),
+        system=system_instruction(),
+        layer_tasks=_prompts().get("layer_tasks", {}),
+        review_tasks=_prompts().get("review_tasks", {}),
+    )
 
 
 def draft_hash(
@@ -167,6 +202,7 @@ def draft_hash(
     )
     return input_hash(
         kind="draft",
+        craft_policy=_craft_hash(),
         policy=PLAN_POLICY,
         style_policy=STYLE_POLICY,
         orientation=orientation,
@@ -189,6 +225,8 @@ def blueprint_hash(
 ) -> str:
     return input_hash(
         kind="blueprint",
+        print_layout_policy=PRINT_LAYOUT_POLICY,
+        craft_policy=_craft_hash(),
         backdrop_policy=PLAN_POLICY,
         style_policy=STYLE_POLICY,
         edit_policy=EDIT_POLICY,
@@ -207,6 +245,7 @@ def layer_hash(
     """레이어 한 장의 키. targetLayer 재생성 때 나머지를 그대로 쓰기 위해 쓴다."""
     return input_hash(
         kind="layer",
+        craft_policy=_craft_hash(),
         backdrop_policy=PLAN_POLICY,
         style_policy=STYLE_POLICY,
         edit_policy=EDIT_POLICY,

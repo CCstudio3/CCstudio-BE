@@ -3,7 +3,7 @@ from copy import deepcopy
 import pytest
 
 from app.services.reference_size import scale_pieces
-from app.services.scene_plan import ScenePlan
+from app.services.scene_plan import ObservedObject, ScenePlan
 
 
 def _scene():
@@ -106,6 +106,38 @@ def test_subject_order_does_not_decide_identity_when_applying_reference_sizes():
     result = scale_pieces(raw, scene, 1, (1000, 1000))
     assert [piece["objectId"] for piece in result] == ["plant", "person"]
     assert raw == copy
+
+
+def test_moved_cutouts_get_their_own_reference_size_from_observed_identity():
+    scene = _scene()
+    scene.objects[1].layer_index = 1
+    # Swap the output locations. Old location matching assigns the person's
+    # large target to the small plant and the plant's tiny target to the person.
+    person = _piece(0.65, 0.4, 0.1, 0.2)
+    plant = _piece(0.2, 0.1, 0.2, 0.4)
+    observations = [
+        ObservedObject(id="person", bounds=person["sourceBounds"]),
+        ObservedObject(id="plant", bounds=plant["sourceBounds"]),
+    ]
+    result = scale_pieces([person, plant], scene, 1, (1000, 1000), observed_objects=observations)
+    assert [p["objectId"] for p in result] == ["person", "plant"]
+    assert result[0]["heightMm"] / result[1]["heightMm"] == pytest.approx(2, rel=0.002)
+    assert result[0]["targetSizeMm"]["height"] > result[1]["targetSizeMm"]["height"]
+
+
+def test_ambiguous_or_merged_observations_never_fall_back_to_guessed_sizes():
+    from app.papercraft.layout import LayoutError
+
+    scene = _scene()
+    scene.objects[1].layer_index = 1
+    with pytest.raises(LayoutError):
+        scale_pieces(
+            [_piece(0.1, 0.1, 0.6, 0.7)],
+            scene,
+            1,
+            (1000, 1000),
+            observed_objects=[ObservedObject(id="person", bounds=scene.objects[0].bounds)],
+        )
 
 
 def test_generated_mask_size_drift_is_corrected_before_storing_print_sizes(

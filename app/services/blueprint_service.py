@@ -39,7 +39,7 @@ from app.crud import job as job_crud
 from app.crud import session as session_crud
 from app.models import Session as SessionModel
 from app.papercraft import validate
-from app.papercraft.constants import PANEL_SIZE_POLICY
+from app.papercraft.constants import PANEL_SIZE_POLICY, PRINT_LAYOUT_POLICY
 from app.papercraft.layout import LayoutError, plan
 from app.papercraft.support import needs_support
 from app.schemas.diorama import (
@@ -51,7 +51,7 @@ from app.schemas.diorama import (
 from app.schemas.session import Quota
 from app.services import job_service, moderation, pipeline, prompt
 from app.services.reference_size import REFERENCE_MASK_MIN_MM, scale_pieces
-from app.services.scene_plan import PLAN_POLICY, ScenePlan
+from app.services.scene_plan import PLAN_POLICY, ObservedObject, ScenePlan
 
 log = logging.getLogger(__name__)
 
@@ -276,6 +276,12 @@ def _result(db: DbSession, bp) -> BlueprintResult:
             None,
         ),
         sheet_preview_urls=[sign_url(path) for path in spec.get("sheetPreviewPaths", [])],
+        assembled_preview_url=sign_url(spec["assemblyPreviewPaths"]["assembled"])
+        if spec.get("assemblyPreviewPaths", {}).get("assembled")
+        else None,
+        exploded_preview_url=sign_url(spec["assemblyPreviewPaths"]["exploded"])
+        if spec.get("assemblyPreviewPaths", {}).get("exploded")
+        else None,
         supports=spec.get("supports", 0),
         sheet_count=bp.sheet_count or 0,
     )
@@ -418,7 +424,7 @@ def run_blueprint_job(job_id: str) -> None:
                         **({"min_piece_mm": REFERENCE_MASK_MIN_MM} if role == "mid" else {}),
                     )
 
-                correction, resized_ids = "", []
+                correction, resized_ids, observed_objects = "", [], []
                 if measured and reused is None:
                     review = openai_client.review_layer(
                         draft_path,
@@ -430,16 +436,27 @@ def run_blueprint_job(job_id: str) -> None:
                     )
                     correction = review.correction()
                     resized_ids = review.resized_ids
-                if measured and role == "mid":
-                    measured = scale_pieces(
-                        measured,
-                        scene,
-                        index,
-                        draft_canvas,
-                        orientation,
-                        previous=previous_sizes,
-                        resized_ids=resized_ids,
-                    )
+                    observed_objects = review.observed_objects
+                if reused and role == "mid":
+                    observed_objects = [
+                        ObservedObject(id=p["objectId"], bounds=p["sourceBounds"])
+                        for p in previous_sizes
+                        if p.get("objectId") and p.get("sourceBounds")
+                    ]
+                if measured and role == "mid" and not correction:
+                    try:
+                        measured = scale_pieces(
+                            measured,
+                            scene,
+                            index,
+                            draft_canvas,
+                            orientation,
+                            previous=previous_sizes,
+                            resized_ids=resized_ids,
+                            observed_objects=observed_objects,
+                        )
+                    except LayoutError as exc:
+                        correction = str(exc)
                 problems = validate.check_layer(role, measured, shape, orientation=orientation)
                 if role == "base":
                     problems = [p for p in problems if p.code != "BASE_RATIO"]
@@ -523,6 +540,9 @@ def run_blueprint_job(job_id: str) -> None:
             preview_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(draft_path, preview_path)
             sheet_previews = pipeline.save_sheet_previews(sheet_plan, images, session_id, bp_id)
+            assembly_previews = pipeline.save_assembly_previews(
+                pipeline.layer_dicts(db, bp_id), session_id, bp_id
+            )
             bp = blueprint_crud.get(db, bp_id)
             blueprint_crud.finish(
                 db,
@@ -538,8 +558,10 @@ def run_blueprint_job(job_id: str) -> None:
                         "scenePlan": scene.model_dump(),
                         "scenePlanPolicy": PLAN_POLICY,
                         "sheetPreviewPaths": sheet_previews,
+                        "assemblyPreviewPaths": assembly_previews,
                         "layerEdits": layer_edits,
                         "panelSizePolicy": PANEL_SIZE_POLICY,
+                        "printLayoutPolicy": PRINT_LAYOUT_POLICY,
                     }
                 ),
             )

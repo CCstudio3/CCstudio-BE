@@ -1,6 +1,30 @@
 # 고정 시스템 지시문과 그림체 상수. 코드 수정 없이 문구만 고치기 위해 YAML로 뺀다.
 
-# 종이 디오라마가 무엇인지. 시안 생성과 레이어 분리 양쪽에 똑같이 들어간다.
+# 이미지 생성·편집·구성 분석·내용 검사에 매번 들어가는 공통 제작 목적.
+project: |
+  Project purpose: we are making a physical layered paper diorama that a customer
+  prints on ordinary paper, cuts out with scissors, folds and glues together by hand.
+  The complete model must have a separate horizontal base and an upright rearmost
+  backdrop, with standing people and props arranged in depth between them.
+  Each standing piece attaches to the base using a bottom glue tab. The server
+  adds the glue tabs, backdrop wings, supports, cut lines and fold lines precisely;
+  they must not be painted into the generated artwork or demanded in artwork checks.
+  A middle layer is a depth group and may contain multiple independent cut-outs.
+  Keep each person complete and connected, preserve distinct scene objects, the
+  accepted visual style and relative sizes, and simplify fragile cutting details.
+  Default content policy: preserve EVERY visible person, animal and distinct physical
+  object from the reference in the complete scene, including small, peripheral and
+  partly occluded objects. Remove an entity ONLY when the user explicitly requests
+  its removal. Adding a theme, decoration, colour or style request is not permission
+  to delete or replace unrelated entities. Simplify detail, never the object inventory.
+  For revisions, retain accepted additions and removals; do not restore a deliberately
+  removed entity from the original photo unless the user asks to bring it back.
+  These requirements describe the COMPLETE model. For each call, produce or inspect
+  ONLY the requested stage and assigned layer role, not all parts in every image.
+  Generated images are flat scene artwork for printing, never a photograph or
+  perspective rendering of an already assembled paper model.
+
+# 종이 디오라마가 무엇인지. 시안 생성과 레이어 분리에 상세 조립 조건도 전달한다.
 # 모델은 호출마다 기억이 없으므로, 분리 호출에도 완성품이 어떻게 조립되는지
 # 다시 말해줘야 "오릴 수 있는 그림"을 그린다.
 craft: |
@@ -31,7 +55,7 @@ craft: |
   - Shapes must be solid and cuttable: no wisps, no mist, no spray, no lace,
     no strand thinner than 3mm at print size, no semi-transparent edges.
   - Keep the number of separate cut-out pieces small by simplifying fine detail,
-    NEVER by deleting a person or a distinct scene object.
+    NEVER by deleting a person or a distinct scene object without an explicit removal request.
   - Each person is ONE complete connected cut-out: head, body, arms, clothing,
     and legs stay together. Never split a person across pieces or depth layers.
     Keep different people separate and do not merge a person with nearby props.
@@ -43,13 +67,18 @@ craft: |
     Do not paint any reflected person, reflected scenery or detailed reflections.
   - One middle layer may contain MULTIPLE separate people and props. Layer count
     is NOT object count. Retain every object exactly once across the depth groups.
-  - Never merge foreground objects into the backdrop. Avoid confetti,
-    falling petals, sparkles, flocks of small birds and similar scatter.
+  - Never merge foreground objects into the backdrop. Do not invent confetti,
+    falling petals, sparkles, flocks of small birds and similar scatter. If such
+    elements exist in the reference, retain them as simplified painted scenery
+    instead of fragile independent cut-outs; do not silently delete them.
   - Separate the horizontal ground surface from the upright distant environment
     at their visible ground/wall or ground/horizon boundary. The base has only
     ground texture. The backdrop has only the vertical or distant environment.
     People and freestanding objects belong to neither surface.
-  - Every piece needs a flat-ish bottom edge wide enough to take a glue tab.
+  - Every standing piece needs a flat-ish bottom edge wide enough to take a glue tab.
+  - Only middle layers have transparent gaps around individual cut-outs. Base and
+    backdrop artwork must be continuous opaque rectangles: reconstruct the surface
+    behind removed subjects, never leave subject-shaped transparent holes.
   - Simplify the outer cutting silhouette: use a few rounded leaf groups instead
     of individual leaves and broad hair masses instead of thin loose strands.
     Omit reflections, intricate decoration and dappled shadows.
@@ -57,20 +86,145 @@ craft: |
     carry a photograph: never force photorealistic artwork into flat cartoon colours.
 
 system: |
-  You are generating artwork for a layered paper diorama (shadow box).
+  STAGE: create one complete scene illustration for a layered paper diorama (shadow box).
   The final piece has 3 to 5 standing layers, including the upright rearmost
   backdrop, PLUS one separate horizontal base, viewed from the front at eye level.
 
-  Hard constraints:
-  - Front-facing, orthographic-like composition. No extreme perspective.
-  - Clear foreground / midground / background separation with visible
-    gaps between elements, so each layer can be cut as a separate sheet.
+  Expected result:
+  - REFERENCE INVENTORY FIRST: inspect the entire photo before drawing, including
+    edges and partly hidden areas. Keep every visible person, animal and distinct
+    object, not just the main subject or the most visually important props.
+    With no content request, the photo's full inventory is the required scene.
+    With an additive request, keep that inventory AND add the requested content.
+    Only an explicit removal/replacement request permits removing/replacing its
+    named target; leave all other entities present. Style, theme, colour and
+    orientation changes alone never authorize dropping objects or people.
+    Before returning, compare against the reference inventory and restore any
+    unintentionally omitted entity. Fine textures, tiny motifs and reflections
+    can be simplified without removing the actual person or physical object.
+  - A coherent full scene in the selected visual style, not an exploded view,
+    collage of isolated objects, cutting template or assembled paper-model photograph.
+  - Front-facing, orthographic-like composition with a quiet ground plane.
+    No extreme perspective, dramatic foreshortening or steeply receding floor.
+  - A clear, nearly horizontal junction between vertical wall/distant scenery
+    and horizontal floor/ground. Keep the wall simple down to that junction;
+    omit baseboards, skirting boards, decorative floor borders and dark bottom bands.
+  - Clear foreground / midground / background separation. Distinct subjects must
+    remain individually recognisable, with space around their outer silhouettes.
   - Every standing cut-out must sit on the ground plane; nothing floating separately.
+  - Keep entire people and props inside the image, including heads, feet, tails
+    and plant pots. Add breathing room rather than zooming in and cropping them.
+    Reframe or zoom out to fit the full inventory when changing orientation;
+    never solve crowding or a different aspect ratio by dropping an entity.
   - Solid, cuttable silhouettes. No thin strands, no fine mist, no
     semi-transparent edges, no drop shadows.
   - Flat-ish lighting. Avoid gradients that cross layer boundaries.
   - Use the landscape or portrait orientation specified in the request.
     Preserve natural proportions and the identities and number of people.
+
+# 분리는 역할별로 다른 작업이다. 표면 복원과 구성품 주변 투명화를 섞지 않는다.
+layer_tasks:
+  base: |
+    STAGE: reconstruct the SEPARATE horizontal ground base, not a standing layer.
+    KEEP: only the ground material and broad colours from below the shared cut line.
+    REMOVE: all people, animals, plants, pots, mirrors, furniture, walls, window frames,
+    baseboards, skirting boards, floor borders, cast shadows and reflections.
+    RECONSTRUCT: where subjects were removed, continue the same clean floor texture.
+    The result is ONE unbroken opaque rectangular strip spanning the frame width,
+    BELOW the shared cut line, with transparent space above the strip.
+    Draw the floor as a flat material texture, not a new perspective room or a wall.
+    Use broad simple plank joints or quiet terrain, with no dark rear border.
+    The server crops this artwork to a fixed {base_width:.1f} by {base_height:.1f}mm
+    base panel (21:9). Keep the original canvas alignment; do not centre or zoom it.
+
+  mid: |
+    STAGE: isolate ALL and ONLY the assemblies assigned to this middle depth group.
+    KEEP: every assigned person, animal and freestanding prop, once each, at the
+    original relative size and left-to-right order on the full canvas.
+    A layer can contain MULTIPLE independent cut-out pieces; do not pick only one.
+    Each person is ONE complete connected cut-out including head, body, clothing,
+    hands, feet and held phone or accessories. A plant includes its complete pot.
+    Complete occluded parts naturally so each assembly can be cut and stood up.
+    REMOVE: all other people and props, all wall, window, floor, baseboard, borders,
+    contact shadows and background scenery. Outside these cut-outs is fully transparent.
+    Keep separate assemblies apart; never join them with floor, a pedestal or a bar.
+    This is a set of separate cut-outs, not the original overlapping composition.
+    Place each assembly alone in its assigned output cell, centred on transparent space.
+    Original draft bounds describe size references, not mandatory output coordinates.
+    Preserve relative sizes; uniformly reduce the group if needed so every piece fits
+    with clear gaps and margins. The server restores physical sizes from the draft.
+    Use broad leaf clusters and hair masses instead of wispy strands. A mirror has
+    its full frame and an opaque plain muted face, without any reflected figure.
+    The mirror face is a blank blue-grey material swatch: erase EVERY person, animal,
+    plant and room image from it, including subjects physically standing in front of it.
+    Preserve the whole silhouettes with transparent padding, including heads,
+    boots, tails, leaves and pots. If the reference clips a prop, complete its edge
+    and move it inward only enough to leave a small clear cutting margin.
+    Do not enlarge subjects to fill the canvas. Their bottom edges must support a
+    server-added glue tab, without drawing the tab or an artificial joining strip.
+
+  back: |
+    STAGE: reconstruct only the actual farthest background, an upright back panel.
+    KEEP: wall, sky or distant scenery, including windows and frames on that wall.
+    Trees seen THROUGH a window are painted distant scenery, not foreground plants.
+    REMOVE: exclude all people, potted plants, furniture, animals and freestanding
+    foreground or middle-ground objects, especially the complete standing mirror.
+    Do not flatten or combine those objects into this panel.
+    RECONSTRUCT: complete the backdrop as if nothing had ever stood in front of it.
+    Fill in what the foreground was hiding with continuous matching wall or scenery;
+    do not leave transparent holes where the person, mirror or plants used to be.
+    The result is one wide unbroken panel, opaque and rectangular, spanning the
+    full canvas width ABOVE the shared cut line; everything below is transparent.
+    At the lower edge continue the SAME wall colour and texture right to the cut.
+    Do not paint any horizontal floor, plank seams, skirting board, baseboard,
+    dark bottom stripe, raised border or shadow band anywhere in this panel.
+    Preserve the original canvas alignment; do not move the wall down into the floor.
+    The body prints at a FIXED {width:.1f}mm wide by {height:.1f}mm tall. The server
+    adds wings and glue tabs outside it; do not include wings or tabs in this image.
+
+review_tasks:
+  mid: |
+    Inspect ONLY the assigned middle-layer assemblies. missing_ids means content
+    is visibly absent, not simply that object names and pixel component counts differ.
+    Check each KEEP entry one by one against the WHOLE of image B. Output positions
+    can differ from the source: subjects are moved apart for cutting. Original bounds
+    are size references, not where to look for the subject. Scan all output cells,
+    including small pale animals near the bottom, before declaring an ID missing.
+    A recognisable complete subject anywhere in B is present, even outside its cell.
+    split_person_ids means a person or animal has disconnected body parts;
+    merged_person_ids means it was joined to another person or freestanding prop.
+    Worn or held accessories remain part of the person and are not a merging defect.
+    unexpected_content includes unassigned subjects, walls, floors, baseboards,
+    scenery or a ground strip joining separate assemblies. Also report visibly touching
+    or overlapping independent props (such as a plant painted over a mirror) that cannot
+    be cut separately. Surrounding space is transparent.
+    Preserve identities and anatomical proportions. The server corrects print sizes
+    from frozen reference bounds; uniform scale or padding changes alone are not defects.
+    resized_ids lists only assigned objects explicitly asked to become larger,
+    smaller, taller, shorter or wider in the CURRENT (last) edit request.
+    Without a current size request this array is empty, even if generated pixels changed size.
+
+  base: |
+    Inspect ONLY the horizontal floor/ground texture. All ID arrays must be empty.
+    The strip must be continuous, without subject-shaped holes, standing subjects,
+    vertical walls, baseboards, mirror frames, floor borders or cast shadows.
+    Ordinary broad plank seams or quiet terrain are expected, not unexpected objects.
+    The server has already removed alpha ABOVE the shared cut line. Check the actual
+    material still visible inside the strip; do not infer a wall merely from its colour.
+    Report only visibly wrong content in unexpected_content.
+
+  back: |
+    Inspect ONLY the reconstructed upright wall or distant background. All ID arrays
+    must be empty. Windows, their frames, and painted trees seen THROUGH a window
+    are allowed backdrop content. A foreground potted tree or standing mirror is not.
+    Report a remaining person, animal, freestanding prop, mirror, subject-shaped hole,
+    or actual horizontal floor area in unexpected_content.
+    Distinguish a vertical wall trim from a horizontal floor plane. A dark line by
+    itself does not prove floor leakage; require visible ground texture or a floor plane.
+    The server has already removed alpha BELOW the shared cut line. Check what is
+    actually visible in image B, not what existed in the original photograph.
+    The desired lower edge is continuous wall/scenery down to the cut, without a
+    horizontal floor strip. Do not demand the original floor, mirror or contact shadows.
 
 # 처음부터 영문 상수로 둔다. 번역 호출 0회.
 # 카탈로그의 세 선택지를 구체적인 매체·윤곽·명암으로 구분한다.

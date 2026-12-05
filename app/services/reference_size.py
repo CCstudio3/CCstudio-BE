@@ -4,7 +4,8 @@ from copy import deepcopy
 from math import log
 
 from app.papercraft.constants import scene_dimensions
-from app.services.scene_plan import ScenePlan
+from app.papercraft.layout import LayoutError
+from app.services.scene_plan import ObservedObject, ScenePlan
 
 # The generated canvas has no reliable physical scale yet. Keep small subjects
 # until reference sizing; only remove very small pixel noise at this stage.
@@ -44,6 +45,7 @@ def scale_pieces(
     orientation: str = "landscape",
     previous: list[dict] | None = None,
     resized_ids: list[str] | None = None,
+    observed_objects: list[ObservedObject] | None = None,
 ) -> list[dict]:
     """Correct AI scale drift. Only explicitly authorised resizing changes saved sizes.
 
@@ -58,8 +60,13 @@ def scale_pieces(
     scale = _scene_scale(scene, canvas, orientation)
     previous_by_id = {p["objectId"]: p for p in previous or [] if p.get("objectId")}
     resized = set(resized_ids or [])
+    observed = {obj.id: obj.bounds.model_dump() for obj in observed_objects or []}
+    if observed and (len(result) != len(objects) or set(observed) != {o.id for o in objects}):
+        raise LayoutError(
+            "Separate every assigned assembly into one complete cut-out with clear gaps."
+        )
 
-    if len(result) != len(objects):
+    if not observed and len(result) != len(objects):
         reference = _union([o.bounds.model_dump() for o in objects])
         source = _union([p["sourceBounds"] for p in result])
         # A common group scale preserves relative sizes when semantic units and
@@ -102,18 +109,29 @@ def scale_pieces(
             )
         return result
 
-    # Match by preserved canvas positions and aspect ratios, not AI output size.
-    # Decide the clearest pairs first so nearby small props do not steal a person.
+    # Observations identify subjects in the GENERATED image, whose layout differs
+    # from the source. Reference coordinates are only a legacy/test fallback.
     pairs = []
     for i, piece in enumerate(result):
         box = piece["sourceBounds"]
         for j, obj in enumerate(objects):
-            ref = obj.bounds
-            distance = (box["x"] + box["width"] / 2 - ref.x - ref.width / 2) ** 2 + (
-                box["y"] + box["height"] / 2 - ref.y - ref.height / 2
+            ref = observed.get(obj.id, obj.bounds.model_dump())
+            distance = (box["x"] + box["width"] / 2 - ref["x"] - ref["width"] / 2) ** 2 + (
+                box["y"] + box["height"] / 2 - ref["y"] - ref["height"] / 2
             ) ** 2
-            aspect = log((box["width"] / box["height"]) / (ref.width / ref.height))
-            pairs.append((distance + 0.01 * aspect * aspect, i, j))
+            aspect = log((box["width"] / box["height"]) / (ref["width"] / ref["height"]))
+            overlap = max(
+                0, min(box["x"] + box["width"], ref["x"] + ref["width"]) - max(box["x"], ref["x"])
+            ) * max(
+                0, min(box["y"] + box["height"], ref["y"] + ref["height"]) - max(box["y"], ref["y"])
+            )
+            union = box["width"] * box["height"] + ref["width"] * ref["height"] - overlap
+            cost = distance + 0.01 * aspect * aspect
+            if observed:
+                cost += 1 - overlap / union
+                if overlap / min(box["width"] * box["height"], ref["width"] * ref["height"]) < 0.5:
+                    continue
+            pairs.append((cost, i, j))
     used_pieces, used_objects = set(), set()
     for _cost, i, j in sorted(pairs):
         if i in used_pieces or j in used_objects:
@@ -136,10 +154,15 @@ def scale_pieces(
         _fit(piece, width, height)
         piece.update(
             objectId=obj.id,
+            objectKind=obj.kind,
             referenceBounds=ref.model_dump(),
             targetSizeMm={"width": width, "height": height},
             sizeBasis="reference-object",
             xMm=round(ref.x * sw * scale, 2),
             yMm=round(ref.y * sh * scale, 2),
+        )
+    if observed and len(used_objects) != len(objects):
+        raise LayoutError(
+            "Locate every complete cut-out accurately; keep assemblies apart and unclipped."
         )
     return result
